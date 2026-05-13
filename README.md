@@ -32,7 +32,7 @@
 由于 Babel CDN 在 `file://` 协议下可能因 integrity 校验失败，**推荐起一个本地 http server**：
 
 ```bash
-git clone https://github.com/superguo999/hermes-console.git
+git clone https://github.com/trynhexagon/hermes-console.git
 cd hermes-console
 python3 -m http.server 8000
 # 浏览器打开 http://localhost:8000/prototype/
@@ -90,7 +90,7 @@ This repo contains the **UI prototype only**. No backend, no runtime, no externa
 ### Run Locally
 
 ```bash
-git clone https://github.com/superguo999/hermes-console.git
+git clone https://github.com/trynhexagon/hermes-console.git
 cd hermes-console
 python3 -m http.server 8000
 # Open http://localhost:8000/prototype/
