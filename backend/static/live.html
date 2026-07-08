@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Hermes Console — Live Pipeline (DeepSeek v4 pro)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111'/%3E%3Ctext x='16' y='23' font-size='19' font-family='monospace' font-weight='bold' fill='%23fff' text-anchor='middle'%3EH%3C/text%3E%3C/svg%3E" />
+<style>
+  :root { --ink:#1a1a1a; --sub:#555; --line:#e2e2e2; --card:#f7f7f7; --green:#1f5c3d; --bg:#fbfbfa; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:16px 28px; border-bottom:1px solid var(--line); }
+  .logo { width:26px; height:26px; border-radius:6px; background:#111; color:#fff; font-weight:700;
+          font-family:monospace; display:grid; place-items:center; }
+  .brand { font-weight:700; letter-spacing:.5px; } .brand small { color:var(--sub); font-weight:400; }
+  .badge { margin-left:auto; font-size:12px; color:var(--sub); border:1px solid var(--line);
+           border-radius:20px; padding:4px 12px; background:#fff; }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:#bbb; margin-right:6px; }
+  .dot.ok { background:var(--green); } .dot.err { background:#c0392b; }
+  main { max-width:900px; margin:0 auto; padding:32px 28px 80px; }
+  h1 { font-size:26px; margin:0 0 6px; } .lede { color:var(--sub); margin:0 0 24px; line-height:1.6; }
+  .row { display:flex; gap:10px; }
+  textarea { flex:1; border:1px solid var(--line); border-radius:10px; padding:12px 14px; font:inherit;
+             resize:vertical; min-height:52px; background:#fff; }
+  button { background:#111; color:#fff; border:0; border-radius:10px; padding:0 22px; font:inherit;
+           font-weight:600; cursor:pointer; white-space:nowrap; }
+  button:disabled { opacity:.5; cursor:default; }
+  .hint { color:var(--sub); font-size:13px; margin:10px 2px 0; }
+  .stage { border:1px solid var(--line); border-radius:12px; background:var(--card); margin-top:20px; overflow:hidden;
+           opacity:.5; transition:opacity .2s; }
+  .stage.active, .stage.done { opacity:1; }
+  .stage h2 { font-size:15px; margin:0; padding:12px 16px; border-bottom:1px solid var(--line); background:#fff;
+              display:flex; align-items:center; gap:8px; }
+  .tag { font-size:11px; color:var(--sub); border:1px solid var(--line); border-radius:5px; padding:1px 7px; }
+  .stage.active .tag { color:var(--green); border-color:var(--green); }
+  .stage.done .tag { color:#fff; background:var(--green); border-color:var(--green); }
+  .think { color:#999; font-size:12.5px; line-height:1.6; padding:8px 16px; border-bottom:1px dashed var(--line);
+           white-space:pre-wrap; max-height:120px; overflow:auto; display:none; }
+  .think.show { display:block; }
+  .answer { padding:14px 16px; white-space:pre-wrap; line-height:1.75; font-size:14.5px; min-height:20px; }
+  footer { color:var(--sub); font-size:12.5px; text-align:center; padding:24px; }
+  a { color:var(--green); }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">H</div>
+  <div class="brand">HERMES <small>· Live Pipeline</small></div>
+  <div class="badge"><span class="dot" id="dot"></span><span id="status">连接后端…</span></div>
+</header>
+<main>
+  <h1>把一句话产品想法，跑成一条真实产研流水线</h1>
+  <p class="lede">这不是 mock —— 下面每一步都是对 <b>DeepSeek v4 pro</b> 的真实调用，
+    <b>需求分析 → PRD → 原型</b> 逐级把上一步的产出喂给下一步，边生成边流式返回。
+    完整的控制台原型在 <a href="/console/">/console/</a>。</p>
+
+  <div class="row">
+    <textarea id="idea" placeholder="例如：给商用 KTV 做一个语音点歌 Agent，用户说歌名或哼一句就能点歌…"></textarea>
+    <button id="run">运行 Pipeline</button>
+  </div>
+  <div class="hint">Ctrl/⌘ + Enter 运行 · 每步展开可看模型「思考中」</div>
+
+  <div id="stages"></div>
+</main>
+<footer>Hermes Console · vertical slice · FastAPI + DeepSeek v4 pro (SSE streaming) · 本地 Docker 部署</footer>
+
+<script>
+const STAGES = [{key:"req",title:"需求分析"},{key:"prd",title:"PRD 编写"},{key:"proto",title:"原型描述"}];
+const el = (id) => document.getElementById(id);
+const cards = {};
+
+function buildCards() {
+  const box = el("stages"); box.innerHTML = "";
+  for (const s of STAGES) {
+    const d = document.createElement("div");
+    d.className = "stage"; d.id = "stage-" + s.key;
+    d.innerHTML = `<h2>${s.title} <span class="tag">待运行</span></h2>
+      <div class="think"></div><div class="answer"></div>`;
+    box.appendChild(d);
+    cards[s.key] = { root:d, tag:d.querySelector(".tag"), think:d.querySelector(".think"), answer:d.querySelector(".answer") };
+  }
+}
+
+async function health() {
+  try {
+    const r = await fetch("/api/health"); const j = await r.json();
+    el("dot").className = "dot ok"; el("status").textContent = j.model + " · 就绪";
+  } catch { el("dot").className = "dot err"; el("status").textContent = "后端未连接（docker compose up）"; }
+}
+
+async function run() {
+  const idea = el("idea").value.trim();
+  if (!idea) { el("idea").focus(); return; }
+  buildCards();
+  el("run").disabled = true; el("run").textContent = "运行中…";
+  try {
+    const resp = await fetch("/api/pipeline/run", {
+      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({idea})
+    });
+    const reader = resp.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    while (true) {
+      const {value, done} = await reader.read(); if (done) break;
+      buf += dec.decode(value, {stream:true});
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
+        if (!line.startsWith("data:")) continue;
+        handle(JSON.parse(line.slice(5).trim()));
+      }
+    }
+  } catch (e) {
+    alert("运行出错: " + e);
+  } finally {
+    el("run").disabled = false; el("run").textContent = "运行 Pipeline";
+  }
+}
+
+function handle(ev) {
+  const c = cards[ev.stage];
+  if (ev.type === "stage_start") { c.root.className = "stage active"; c.tag.textContent = "生成中…"; }
+  else if (ev.type === "reasoning") { c.think.className = "think show"; c.think.textContent += ev.text; c.think.scrollTop = c.think.scrollHeight; }
+  else if (ev.type === "content") { c.answer.textContent += ev.text; window.scrollTo(0, document.body.scrollHeight); }
+  else if (ev.type === "stage_done") { c.root.className = "stage done"; c.tag.textContent = "✓ 完成"; }
+  else if (ev.type === "error") { alert("后端错误: " + ev.message); }
+}
+
+el("run").addEventListener("click", run);
+el("idea").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") run(); });
+buildCards(); health();
+</script>
+</body>
+</html>

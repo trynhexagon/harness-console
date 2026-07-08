@@ -1,8 +1,8 @@
 # Hermes Console
 
-> An operator console UI for orchestrating multi-agent systems — the control surface for a personal/enterprise **Agent OS**.
+> An operator console for orchestrating multi-agent systems — the control surface for a personal/enterprise **Agent OS**.
 >
-> Pure static **React 18 + Babel standalone** — no build step, no backend, no external API calls. All data is local mock.
+> Two modes: **(1)** a zero-build static console UI (React 18, mock data — the design showcase); **(2)** a **live backend** (FastAPI + **DeepSeek v4 pro**, `docker compose up`) that runs a real 需求分析 → PRD → 原型 pipeline, streamed token-by-token.
 
 [中文](#中文说明) · [English](#english)
 
@@ -20,6 +20,22 @@
 <td align="center"><em>Settings — 逐 Agent 模型路由 / 记忆 / 工具 / 配额</em></td>
 </tr>
 </table>
+
+---
+
+## 🔴 Live 模式：真实 DeepSeek 流水线（Docker）
+
+上面几张是控制台**原型**(mock 数据)。仓库里还有一个**真实后端**——一句话产品想法进去,**需求分析 → PRD → 原型**三步逐级跑,每步都是对 **DeepSeek v4 pro** 的真实调用,SSE 逐字流式返回(含推理模型的「思考中」)。
+
+![Live pipeline — real DeepSeek v4 pro](screenshots/live-pipeline.png)
+
+```bash
+cp .env.example .env          # 填入你的 DEEPSEEK_API_KEY
+docker compose up             # → http://localhost:8000  (真实流水线)
+                              #   完整控制台原型在 http://localhost:8000/console/
+```
+
+不装 Docker 也能跑:`pip install -r backend/requirements.txt && uvicorn backend.app:app`(需 `DEEPSEEK_API_KEY` 环境变量)。后端只有三个文件:`backend/app.py`(FastAPI + SSE)、`backend/deepseek_client.py`(流式客户端,含 reasoning_content)、`backend/pipeline.py`(三段 prompt)。
 
 ---
 

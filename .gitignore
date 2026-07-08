@@ -36,3 +36,8 @@ secrets.json
 *.tmp
 *.bak
 *.orig
+
+# Python (backend)
+__pycache__/
+*.pyc
+.venv/
