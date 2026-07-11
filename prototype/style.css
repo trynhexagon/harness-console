@@ -896,6 +896,10 @@ button { font-family: inherit; }
   gap: 6px;
 }
 .hdr-btn:hover { border-color: var(--line-3); }
+.pagenav { display:flex; gap:2px; margin-left:16px; }
+.pagenav .pn { font-size:12px; text-decoration:none; color:var(--muted); padding:4px 10px; border-radius:6px; line-height:1; }
+.pagenav .pn:hover { background:var(--panel-2); color:var(--ink); }
+.pagenav .pn.active { color:var(--ink); background:var(--panel-2); font-weight:600; }
 .hdr-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
 .hdr-btn.primary {
   background: var(--ink); color: var(--bg); border-color: var(--ink);

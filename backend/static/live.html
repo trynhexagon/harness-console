@@ -41,12 +41,20 @@
   .answer { padding:14px 16px; white-space:pre-wrap; line-height:1.75; font-size:14.5px; min-height:20px; }
   footer { color:var(--sub); font-size:12.5px; text-align:center; padding:24px; }
   a { color:var(--green); }
+  .pagenav { display:flex; gap:2px; margin-left:18px; }
+  .pagenav .pn { font-size:13px; text-decoration:none; color:var(--sub); padding:5px 12px; border-radius:7px; line-height:1; }
+  .pagenav .pn:hover { background:var(--card); color:var(--ink); }
+  .pagenav .pn.active { color:var(--ink); background:var(--card); font-weight:600; }
 </style>
 </head>
 <body>
 <header>
   <div class="logo">H</div>
   <div class="brand">HERMES <small>· Live Pipeline</small></div>
+  <nav class="pagenav">
+    <a class="pn active" href="/">Live Pipeline</a>
+    <a class="pn" href="/console/">控制台</a>
+  </nav>
   <div class="badge"><span class="dot" id="dot"></span><span id="status">连接后端…</span></div>
 </header>
 <main>

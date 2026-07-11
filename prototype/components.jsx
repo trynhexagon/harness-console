@@ -30,6 +30,10 @@ function Header({ runState, onRun, onReset, project, view, onBackToProjects }) {
         <div className="hdr-logo">H</div>
         <div className="hdr-title">HERMES<span className="v">v0.4.2-rc</span></div>
       </div>
+      <nav className="pagenav">
+        <a className="pn" href="/">Live Pipeline</a>
+        <a className="pn active" href="/console/">控制台</a>
+      </nav>
       <div className="hdr-crumbs">
         <span>workspace</span>
         <span className="sep">/</span>
