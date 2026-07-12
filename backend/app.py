@@ -24,8 +24,8 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 
-from . import agents_service, artifact_util, auth, db, diagram_service, media_types, projects_service
-from . import md_render, pdf_export, print_export
+from . import agents_service, artifact_util, auth, db, diagram_service, media_types, monitor_service, projects_service
+from . import md_render, pdf_export, print_export, skills_service
 from .deepseek_client import BASE_URL, MODEL, has_api_key, stream_chat
 from .pipeline import FAKE_STAGE_ANSWERS, STAGES, build_document
 
@@ -217,7 +217,19 @@ async def create_agent(req: Request, ctx: Ctx = Depends(auth.get_ctx)):
         return JSONResponse(forbidden, status_code=403)
     body = await req.json()
     goal = (body.get("goal") or "").strip()
-    runtime = (body.get("runtime") or "").strip()
+    runtime_raw = (body.get("runtime") or "").strip()
+    # 2026-07 迭代增量：运行时更名 claude-code -> opencode（去 Claude Code
+    # 品牌）。在真正开始 SSE 流之前做一次同步校验/归一化，把非法值挡在 HTTP
+    # 400，而不是让它流进 SSE 之后才在事件流里报 error（那样外层 HTTP 状态码
+    # 早就锁死 200 了）——旧值 "claude-code" 静默归一化为 "opencode"，不算
+    # 非法输入。
+    runtime = agents_service.normalize_runtime(runtime_raw)
+    if runtime is None:
+        return JSONResponse(
+            {"error": "invalid_runtime", "message": f"不支持的运行时：{runtime_raw!r}，"
+                                                      f"只能是 {agents_service.VALID_RUNTIMES} 之一"},
+            status_code=400,
+        )
     return StreamingResponse(
         agents_service.create_agent_stream(goal, runtime, ctx),
         media_type="text/event-stream",
@@ -417,12 +429,38 @@ async def artifact_pdf(artifact_id: int, ctx: Ctx = Depends(auth.get_ctx)):
 
 
 # --------------------------------------------------------------------------
-# FR-A4 · 架构图自动绘制（SSE）
+# FR-A4/FR-D1 · 图谱生成（SSE）— 业务架构 / 产品功能架构 / 业务流程泳道图
 # --------------------------------------------------------------------------
+
+@app.post("/api/runs/{run_id}/diagram")
+async def create_diagram(run_id: int, req: Request, ctx: Ctx = Depends(auth.get_ctx)):
+    forbidden = auth.forbid(ctx, {"Admin", "Engineer"})  # 见 diagram_service 模块注：Reviewer 未被显式授予"生成图"
+    if forbidden:
+        return JSONResponse(forbidden, status_code=403)
+    try:
+        body = await req.json()
+    except Exception:
+        body = {}
+    kind = (body.get("type") or "").strip()
+    if kind not in diagram_service.DIAGRAM_KINDS:
+        return JSONResponse(
+            {"error": "invalid_type", "message": f"type 必须是 {diagram_service.DIAGRAM_KINDS} 之一"},
+            status_code=400,
+        )
+    animate = bool(body.get("animate", False))
+    return StreamingResponse(
+        diagram_service.generate_diagram_stream(run_id, kind, animate, ctx),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
 
 @app.post("/api/runs/{run_id}/arch-diagram")
 async def create_arch_diagram(run_id: int, ctx: Ctx = Depends(auth.get_ctx)):
-    forbidden = auth.forbid(ctx, {"Admin", "Engineer"})  # 见 diagram_service 模块注：Reviewer 未被显式授予"生成图"
+    """兼容别名（Doc D NFR-5）：等价 `POST /api/runs/{run_id}/diagram`
+    body `{"type":"product_arch","animate":false}` — 见
+    `diagram_service.generate_arch_diagram_stream` 模块内的兼容口径说明。"""
+    forbidden = auth.forbid(ctx, {"Admin", "Engineer"})
     if forbidden:
         return JSONResponse(forbidden, status_code=403)
     return StreamingResponse(
@@ -430,6 +468,92 @@ async def create_arch_diagram(run_id: int, ctx: Ctx = Depends(auth.get_ctx)):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+# --------------------------------------------------------------------------
+# FR-D3 · Skill Library 真实化
+# --------------------------------------------------------------------------
+
+@app.get("/api/skills")
+async def list_skills(ctx: Ctx = Depends(auth.get_ctx)):
+    skills = await asyncio.to_thread(skills_service.list_skills_summary, ctx)
+    return {"skills": skills}
+
+
+@app.get("/api/skills/{skill_id}")
+async def get_skill(skill_id: int, ctx: Ctx = Depends(auth.get_ctx)):
+    detail = await asyncio.to_thread(skills_service.get_skill_detail, skill_id, ctx)
+    if detail is None:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return detail
+
+
+@app.get("/api/skill-versions/{version_id}/content")
+async def get_skill_version_content(version_id: int, ctx: Ctx = Depends(auth.get_ctx)):
+    """Skill Library 版本历史（2026-07 增量）：读某个 skill_version 行的
+    content_md 全文 → text/plain；404 = 行不存在或 content 为空。
+
+    可见性刻意与 `GET /api/agent-versions/{vid}/file/{kind}` 的 draft 规则
+    **不同**——这里全 ctx 可读（含 draft 候选），不按租户掩蔽。理由：skill 是
+    平台级共享资产（skill_def/skill_version 无 tenant_id 列），draft 候选的
+    内容是对平台公共 skill 文档的改写稿，本身不含任何租户私有业务数据，且其
+    实验效果（进化报告）在产品语义上就是人人可看的评审材料；agent_version 的
+    draft 则挂在某租户自建的 user Agent 上，内容派生自该租户的 goal/业务描述，
+    属租户业务信息，所以那边按 owner tenant 掩蔽。"""
+    def _load():
+        v = db.get_skill_version(version_id)
+        if v is None:
+            return None
+        return v["content_md"] or None  # 空串与 NULL 同治 —— 无内容即 404
+
+    content = await asyncio.to_thread(_load)
+    if content is None:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return PlainTextResponse(content)
+
+
+# --------------------------------------------------------------------------
+# FR-D4 · Skill 自主进化（人工触发 · 实验 · 发布闸）
+# --------------------------------------------------------------------------
+
+@app.post("/api/skills/{skill_id}/evolve")
+async def evolve_skill(skill_id: int, ctx: Ctx = Depends(auth.get_ctx)):
+    forbidden = auth.forbid(ctx, {"Admin", "Engineer"})
+    if forbidden:
+        return JSONResponse(forbidden, status_code=403)
+    # P1-5（评审修复）：并发/重复进化互斥——必须在建 SSE 流之前判（流一旦
+    # 开建状态码锁死 200），命中回 409。
+    conflict = await asyncio.to_thread(skills_service.evolution_conflict, skill_id, ctx)
+    if conflict:
+        return JSONResponse(conflict, status_code=409)
+    return StreamingResponse(
+        skills_service.evolve_skill_stream(skill_id, ctx),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/skill-evolutions/{evolution_id}/decide")
+async def decide_skill_evolution_route(evolution_id: int, req: Request, ctx: Ctx = Depends(auth.get_ctx)):
+    forbidden = auth.forbid(ctx, {"Admin", "Engineer"})
+    if forbidden:
+        return JSONResponse(forbidden, status_code=403)
+    try:
+        body = await req.json()
+    except Exception:
+        return JSONResponse({"error": "invalid_json"}, status_code=400)
+    decision = (body.get("decision") or "").strip()
+    status_code, payload = await asyncio.to_thread(skills_service.decide_evolution, evolution_id, decision, ctx)
+    return JSONResponse(payload, status_code=status_code)
+
+
+# --------------------------------------------------------------------------
+# FR-D2 · Console 运行监控台聚合
+# --------------------------------------------------------------------------
+
+@app.get("/api/monitor")
+async def monitor(ctx: Ctx = Depends(auth.get_ctx)):
+    return await asyncio.to_thread(monitor_service.get_monitor, ctx)
 
 
 # --------------------------------------------------------------------------
@@ -477,8 +601,11 @@ def _version_card(v) -> dict:
     # `id`/`agent_def_id` included (2026-07 前端集成点确认: 市场页「发布」按钮
     # 需要 versions[] 每项带 id 去调 POST /api/agent-versions/{vid}/publish) —
     # both columns already live on the agent_version row, no extra query.
+    # `has_files`（2026-07 Market 版本历史增量）：该版本行是否带 md 内容快照，
+    # 前端据此显隐「查看文件」按钮，不必先打 file 端点试探 404。
     return {"id": v["id"], "agent_def_id": v["agent_def_id"], "version": v["version"],
-            "status": v["status"], "changelog": v["changelog"], "created_at": v["created_at"]}
+            "status": v["status"], "changelog": v["changelog"], "created_at": v["created_at"],
+            "has_files": (v["content_agent_md"] is not None) or (v["content_memory_md"] is not None)}
 
 
 @app.post("/api/agents/{agent_id}/versions")
@@ -498,7 +625,11 @@ async def create_agent_version(agent_id: int, req: Request, ctx: Ctx = Depends(a
             return 404, {"error": "not_found"}
         if db.get_version_by_string(agent_id, version) is not None:
             return 409, {"error": "version_exists"}
-        vid = db.insert_agent_version(agent_id, version, "draft", None, changelog or None)
+        # 建 draft 时点快照该 agent 当前 md 文件（2026-07 Market 版本历史增量；
+        # 文件缺失 = NULL，读取端点对 NULL 回 404）。
+        agent_md, memory_md = db.read_agent_files(row["slug"])
+        vid = db.insert_agent_version(agent_id, version, "draft", None, changelog or None,
+                                       content_agent_md=agent_md, content_memory_md=memory_md)
         return 200, _version_card(db.get_agent_version(vid))
 
     status_code, payload = await asyncio.to_thread(_create)
@@ -523,6 +654,45 @@ async def publish_agent_version_route(version_id: int, ctx: Ctx = Depends(auth.g
 
     status_code, payload = await asyncio.to_thread(_publish)
     return JSONResponse(payload, status_code=status_code)
+
+
+_VERSION_FILE_COLUMNS = {"agent_md": "content_agent_md", "memory_md": "content_memory_md"}
+
+
+@app.get("/api/agent-versions/{version_id}/file/{kind}")
+async def get_agent_version_file(version_id: int, kind: str, ctx: Ctx = Depends(auth.get_ctx)):
+    """Market 版本历史（2026-07 增量）：读某个 agent_version 行的 md 内容快照
+    （kind ∈ agent_md|memory_md）→ text/plain。
+
+    可见性：published/deprecated 版本全租户可读（市场公共资产语义——市场目录
+    本就把这些版本的元数据暴露给所有租户浏览）；draft 版本仅 owner tenant 可读
+    （builtin 的 draft 没有 owner tenant，视为平台级，Admin/Engineer 角色可读）。
+    越权/行不存在/无快照一律 404 掩蔽，不泄露存在性（FR-B4 既有惯例）。"""
+    col = _VERSION_FILE_COLUMNS.get(kind)
+    if col is None:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+
+    def _load():
+        v = db.get_agent_version(version_id)
+        if v is None:
+            return None
+        content = v[col]
+        if content is None:
+            return None
+        agent = db.get_agent_def(v["agent_def_id"])
+        if agent is None:
+            return None
+        if v["status"] in ("published", "deprecated"):
+            return content
+        # draft:
+        if agent["origin"] == "builtin":
+            return content if ctx.role in ("Admin", "Engineer") else None
+        return content if agent["owner_tenant_id"] == ctx.tenant_id else None
+
+    content = await asyncio.to_thread(_load)
+    if content is None:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return PlainTextResponse(content)
 
 
 @app.get("/api/market")

@@ -24,7 +24,7 @@ import os
 import re
 import sqlite3
 import threading
-from typing import AsyncIterator
+from typing import AsyncIterator, Optional
 
 from . import auth, db
 from .agent_check import CheckItem, run_checks
@@ -34,6 +34,20 @@ FAKE = os.environ.get("HERMES_FAKE_LLM", "0") == "1"
 MODEL_PLANNER = os.environ.get("MODEL_PLANNER", "deepseek-v4-pro")
 MODEL_EXECUTOR = os.environ.get("MODEL_EXECUTOR", "deepseek-v4-pro")
 MAX_ATTEMPTS = 3
+
+# 2026-07 迭代增量：运行时更名 `claude-code` -> `opencode`（去 Claude Code
+# 品牌，默认仍 hermes）。`VALID_RUNTIMES` 是新的合法枚举；`_RUNTIME_ALIASES`
+# 额外接受旧值 `claude-code` 并把它静默归一化为 `opencode`（API 入参兼容，不
+# 报错）——`normalize_runtime` 是唯一入口，`app.py` 的 `POST /api/agents/create`
+# 路由在真正开始 SSE 流之前调用它做同步校验，非法值直接 400。
+VALID_RUNTIMES = ("hermes", "opencode")
+_RUNTIME_ALIASES = {"hermes": "hermes", "opencode": "opencode", "claude-code": "opencode"}
+
+
+def normalize_runtime(raw: str) -> Optional[str]:
+    """Returns the canonical runtime value, or None if `raw` isn't a
+    recognized runtime (including the legacy `claude-code` alias)."""
+    return _RUNTIME_ALIASES.get((raw or "").strip())
 
 # T5 并发编号锁 — code 编号是 count+1 式（见 finalize_identity），"读现有计数
 # → 拼编号" 这一步存在竞态：两个并发创建若都在彼此插入前读到同一个 count，会
@@ -128,7 +142,7 @@ def finalize_identity(spec: dict, existing_count: int, existing_names: set[str])
 
 
 def _plan_lines(spec: dict, runtime: str) -> list[str]:
-    rt_label = "Hermes" if runtime == "hermes" else "Claude Code (OpenCode)"
+    rt_label = "Hermes" if runtime == "hermes" else "OpenCode"
     return [
         f"已解析：目的 1 条 · 目标 {len(spec['goals'])} 条",
         f"名称 / 代码：{spec['name']} · {spec['code']}",
@@ -147,13 +161,13 @@ def _plan_lines(spec: dict, runtime: str) -> list[str]:
 # --------------------------------------------------------------------------
 
 def _agent_frontmatter(spec: dict, runtime: str, created: str) -> str:
-    rt = "hermes" if runtime == "hermes" else "claude-code"
+    rt = "hermes" if runtime == "hermes" else "opencode"
     lines = [
         "---",
         f"id: agent-{spec['code'].lower()}",
         f"name: {spec['name']}",
         f"code: {spec['code']}",
-        f"runtime: {rt}            # hermes | claude-code (open code)",
+        f"runtime: {rt}            # hermes | opencode",
         f"planner: {MODEL_PLANNER}           # 规划 / 检查 / 结果评估",
         f"executor: {MODEL_EXECUTOR}         # 具体执行",
         "version: 0.1.0",
@@ -493,7 +507,11 @@ def _register(goal: str, spec: dict, runtime: str, created: str, agent_md: str, 
             finalize_identity(spec, existing_count, existing_names)
             slug = spec["code"].lower()
             agent_def_id = _insert_agent_def(spec, goal, runtime, slug, ctx)
-        db.insert_agent_version(agent_def_id, "0.1.0", "draft", None, "首次创建")
+        # 初版 version 行同样带 md 内容快照（2026-07 Market 版本历史增量）——
+        # 此时文件尚未写盘（本函数稍后几行才 write_file），快照直接取手上刚
+        # 生成的文本，与随后落盘的文件内容 byte-for-byte 一致。
+        db.insert_agent_version(agent_def_id, "0.1.0", "draft", None, "首次创建",
+                                 content_agent_md=agent_md, content_memory_md=memory_md)
 
     a_dir = db.agent_dir(slug)
     agent_path = os.path.join(a_dir, "Agent.md")
@@ -545,7 +563,11 @@ async def create_agent_stream(goal: str, runtime: str, ctx: auth.Ctx) -> AsyncIt
     if not goal:
         yield _sse({"type": "error", "message": "请输入一句话目的与目标"})
         return
-    if runtime not in ("hermes", "claude-code"):
+    if runtime not in VALID_RUNTIMES:
+        # Defensive backstop only — `POST /api/agents/create` already
+        # normalizes/rejects `runtime` via `normalize_runtime` before this
+        # generator ever starts (see app.py), so this branch only fires for
+        # a caller that skips that route (e.g. a direct unit-test call).
         yield _sse({"type": "error", "message": f"不支持的运行时：{runtime}"})
         return
     if not FAKE and not has_api_key(ctx.tenant_slug):

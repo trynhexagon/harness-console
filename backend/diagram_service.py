@@ -1,19 +1,50 @@
-"""FR-A4 · 架构图自动绘制 服务化管线 + FR-A5 · 服务化适配机制的第一个落地样例。
+"""FR-A4 · 架构图自动绘制 服务化管线 + FR-A5 · 服务化适配机制的第一个落地样例
++ 需求域 D FR-D1 · 图谱行业规范化增量（业务架构 / 产品功能架构 / 业务流程
+泳道图三型 + 动态展示，2026-07 迭代）。
 
 管线（Doc B §2 设计原则 2 — LLM 外围 + 确定性内核，闸是脚本不是模型自评）：
 
     1. 取该 run 的需求文档 Artifact 内容作输入摘要
-    2. planner 模型（fake 模式用 webapp-arch.json 当 spec）产 spec JSON
-    3. `arch_spec_schema.validate_spec` 预校验 → 不过，把问题喂回重试
-    4. 子进程跑 vendored `render_arch.py --check`（见 `backend/vendor/arch_diagram/`
-       模块顶部注释：绝不 `import` 进主进程）
+    2. planner 模型（fake 模式用各图型的固定 few-shot 示例当 spec）产 spec JSON
+    3. 结构预校验（业务/产品架构=`arch_spec_schema.validate_spec` + Doc D
+       行业分层关键字预检；泳道=`swimlane_spec_schema.validate_spec`）→ 不过，
+       把问题喂回重试
+    4. 子进程跑渲染内核 --check（业务/产品架构=vendored `render_arch.py`；
+       泳道=`backend/swimlane/render_swimlane.py`；两者都绝不 `import` 进
+       主进程，见各自模块顶部注释）
     5. `--check` 不过 → 把 report.json 的具体失败项喂回重试；总尝试 ≤3；
        3 次不过 SSE error 留痕，不入正式 Artifact
-    6. 通过 → svg+png 存 `data/runs/run-<id>/`，两条 Artifact（type=diagram_arch）
+    6. 通过 → svg+png（+ animate=true 时另一份 `..._动态.svg`）存
+       `data/runs/run-<id>/`，登记 Artifact（业务/产品架构 type=diagram_arch；
+       泳道 type=diagram_flow）
 
 `backend/scripts/spike_arch_spec.py`（FR-A5 20 例 spike）直接复用本模块的
-`get_spec`/`run_render`/`MAX_ATTEMPTS`，让 spike 跑的就是这条生产代码路径本
-身，不是一份可能与生产实现悄悄drift 的平行实现。
+`get_spec`/`run_render`/`MAX_ATTEMPTS`（`get_spec` 是 `get_arch_spec(kind=
+"product_arch", ...)` 的向后兼容别名，签名保持不变），让 spike 跑的就是这条
+生产代码路径本身，不是一份可能与生产实现悄悄 drift 的平行实现。
+
+**FR-D1 T1.2 旧路由兼容口径（写在这里，遇到疑问回来看）**：
+`POST /api/runs/{id}/arch-diagram`（M2 遗留路由）保留为
+`POST /api/runs/{id}/diagram` body `{"type":"product_arch","animate":false}`
+的**契约级**别名——同一 URL、同一 SSE 事件词表（新增字段是纯增量，旧消费方
+可忽略）、同一 artifact 落盘种类（diagram_arch）。但它**不是**内容级冻结：
+`product_arch` 这个 kind 本身在本次迭代升级为 Doc D §3 的行业分层 prompt/
+few-shot/预检（`diagram_prompts.PRODUCT_ARCH_SYSTEM`），不再是旧的通用
+Client/Gateway/Services/Data 示例——这是本次迭代的意图（产品功能架构本就要
+从"能跑"升级到"合规"），不是回归。`diagram_prompts.precheck_layered_industry`
+的"宁宽勿窄"CJK-only 触发规则进一步兜底：真正会被行业分层关键字硬约束的，
+只有层名已经是中文的 spec（新 prompt 引导下的常态输出），不会追杀历史遗留
+的纯英文层名 spec。
+
+**FR-D4 治理副本口径（Skill 进化会用到，写在这里避免散落）**：本模块的
+`diagram_prompts.*_SYSTEM` 常量是"生产真正发给模型的 prompt"，T2 skill 种子
+把同一份文本另存进 `skill_version.content_md` 的 ```prompt-template 围栏
+段——那是一份**可独立演化的治理副本**，T3 进化发布之后允许与本模块的常量
+分道扬镳（发布只翻转 skill_version 状态，不会反向回写/热加载进本模块）。
+`get_arch_spec`/`get_swimlane_spec` 的 `system_prompt_override` 参数正是为
+T3 进化实验开的口子：用候选/基线 content_md 里的 prompt-template 文本临时
+顶替 `diagram_prompts` 里的常量，走一遍真实「产 spec→预检→渲染 --check」，
+而不需要为实验单独平行实现一套生成逻辑。
 """
 from __future__ import annotations
 
@@ -21,34 +52,58 @@ import asyncio
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 from typing import AsyncIterator, Optional
 
-from . import agents_service, arch_spec_schema, artifact_util, auth, db
+from . import agents_service, arch_spec_schema, artifact_util, auth, db, diagram_prompts, swimlane_spec_schema
 from .deepseek_client import chat_complete, has_api_key
 from .llm_json import extract_json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VENDOR_DIR = os.path.join(HERE, "vendor", "arch_diagram")
 RENDER_SCRIPT = os.path.join(VENDOR_DIR, "render_arch.py")
-_WEBAPP_EXAMPLE_PATH = os.path.join(VENDOR_DIR, "webapp-arch.json")
+SWIMLANE_RENDER_SCRIPT = os.path.join(HERE, "swimlane", "render_swimlane.py")
 
 MAX_ATTEMPTS = 3
 _RENDER_TIMEOUT_S = 30  # 实测单次渲染 ~0.6s（Doc B FR-A4）；30s 给足冗余而不至于挂死 SSE 流
 _DOC_EXCERPT_CHARS = 6000
 
 # T4 · spike 实测 pass@1=35%，主因①JSON 截断②超时③（spike 脚本自身的）解析
-# 异常未走重试——生产 `generate_arch_diagram_stream` 的 attempt 循环本就把
-# get_spec 的异常按可重试失败处理（见该函数），这里补的是让截断/超时更不容易
-# 发生：更大的 max_tokens 上限、更宽裕但仍有界的单次超时、以及在 prompt 里
-# 显式限制产出规模（紧凑 JSON + 规模上限）从源头降低命中输出上限的概率。
+# 异常未走重试——生产 attempt 循环本就把 get_arch_spec/get_swimlane_spec 的
+# 异常按可重试失败处理，这里补的是让截断/超时更不容易发生：更大的
+# max_tokens 上限、更宽裕但仍有界的单次超时。
 _SPEC_MAX_TOKENS = 4096
 _SPEC_TIMEOUT_S = 120.0
 
-with open(_WEBAPP_EXAMPLE_PATH, encoding="utf-8") as _f:
-    _WEBAPP_EXAMPLE_JSON = _f.read()
+DIAGRAM_KINDS = ("business_arch", "product_arch", "process_swimlane")
+
+_ARCH_KIND_CONFIG = {
+    "business_arch": {
+        "system": diagram_prompts.BUSINESS_ARCH_SYSTEM,
+        "example_spec": diagram_prompts.BUSINESS_ARCH_EXAMPLE_SPEC,
+        "precheck_kw": diagram_prompts.BUSINESS_ARCH_PRECHECK_KW,
+    },
+    "product_arch": {
+        "system": diagram_prompts.PRODUCT_ARCH_SYSTEM,
+        "example_spec": diagram_prompts.PRODUCT_ARCH_EXAMPLE_SPEC,
+        "precheck_kw": diagram_prompts.PRODUCT_ARCH_PRECHECK_KW,
+    },
+}
+
+_ARTIFACT_TYPE_BY_KIND = {
+    "business_arch": "diagram_arch",
+    "product_arch": "diagram_arch",
+    "process_swimlane": "diagram_flow",
+}
+
+_TITLE_BY_KIND = {
+    "business_arch": "业务架构图",
+    "product_arch": "产品功能架构图",
+    "process_swimlane": "业务流程泳道图",
+}
 
 
 def _sse(obj: dict) -> str:
@@ -56,41 +111,9 @@ def _sse(obj: dict) -> str:
 
 
 # --------------------------------------------------------------------------
-# spec generation (real LLM 或 fake 固定样例) — 复用于生产管线与 spike 脚本
+# spec generation (real LLM 或 fake 固定样例) — 复用于生产管线、spike 脚本
+# 与 skill 进化实验（system_prompt_override）
 # --------------------------------------------------------------------------
-
-_ARCH_SPEC_SYSTEM = (
-    "你是架构图 spec 生成器。任务：根据一份产品需求文档摘要，产出一份符合 "
-    "arch-diagram 引擎 JSON Schema 的分层架构图 spec。只输出 JSON 本体，不要代码块围栏，"
-    "不要任何解释文字，不要在 JSON 前后添加任何说明性文字。\n\n"
-    "Schema 说明：\n"
-    "- title（必填 string）：架构图标题；subtitle（可选）；style（可选，"
-    "'clean-light' | 'dark-tech'，默认 clean-light）\n"
-    "- layers（必填，非空数组）：竖排层带，从上到下渲染。每层 "
-    "{id(必填唯一string), label(必填string，层名), nodes(必填非空数组)}\n"
-    "- node：{id(必填全局唯一string), label(必填string), sub(可选副标), "
-    "emphasis(可选bool), tint(可选，'frontend'|'backend'|'database'|'cloud'|"
-    "'security'|'bus'|'external')}\n"
-    "- groups（可选数组）：把某层内若干节点框进一个容器。"
-    "{label(必填), layer(必填，对应某层 id), members(必填非空数组，节点 id 列表)}\n"
-    "- edges（可选数组）：{from(必填，节点 id 或 group label), to(必填，同上), "
-    "kind(可选，'flow'|'dep'|'bidir'，默认 flow), label(可选), animated(可选bool，"
-    "本服务不使用，可忽略)}\n"
-    "- 所有 id 必须唯一；edges 的 from/to 必须引用真实存在的 node id 或 group label。\n\n"
-    "**硬性规模上限（务必遵守，超限是历史上最常见的失败原因——输出被截断导致"
-    "不是完整 JSON）**：\n"
-    "- 最多 4 个 layer；每个 layer 最多 6 个 node\n"
-    "- 每个 label 最多 14 个字（中文按字计，标点计入）\n"
-    "- edges 最多 14 条\n"
-    "- 整个 JSON 输出压缩为紧凑格式（不要缩进、不要多余空格/换行），总长度必须"
-    "控制在 2500 字符以内\n"
-    "- 用最小但能覆盖需求核心分层的结构表达架构，不要为了「看起来完整」堆砌"
-    "节点——规模上限是硬约束，优先级高于覆盖细节\n\n"
-    "下面是一个可运行的示例 spec（few-shot，仅供格式参考，内容与你要生成的架构无关，"
-    "不要照抄其业务内容；示例本身未必满足上面的紧凑度要求，你的输出必须满足）：\n"
-    f"{_WEBAPP_EXAMPLE_JSON}"
-)
-
 
 def _arch_spec_prompt(doc_excerpt: str, idea_label: str, feedback: str) -> str:
     fb = f"上一轮生成未通过校验，请按以下反馈修正后重新输出完整 spec JSON：{feedback}\n\n" if feedback else ""
@@ -98,6 +121,17 @@ def _arch_spec_prompt(doc_excerpt: str, idea_label: str, feedback: str) -> str:
         f"{fb}产品需求文档摘要（用于提炼系统的分层架构，不要照抄文字，要提炼为组件/层/数据流）：\n"
         f"{doc_excerpt}\n\n"
         f"架构图标题建议使用：{idea_label}\n"
+        "请输出符合 schema 的完整 JSON spec 本体——只输出 JSON，紧凑格式，遵守 system "
+        "prompt 里的规模上限与行业分层规范。"
+    )
+
+
+def _swimlane_spec_prompt(doc_excerpt: str, idea_label: str, feedback: str) -> str:
+    fb = f"上一轮生成未通过校验，请按以下反馈修正后重新输出完整 spec JSON：{feedback}\n\n" if feedback else ""
+    return (
+        f"{fb}产品需求文档摘要（用于提炼核心业务流程，不要照抄文字，要提炼为角色/活动/判断/流转）：\n"
+        f"{doc_excerpt}\n\n"
+        f"流程图标题建议使用：{idea_label}\n"
         "请输出符合 schema 的完整 JSON spec 本体——只输出 JSON，紧凑格式，遵守 system "
         "prompt 里的规模上限。"
     )
@@ -109,37 +143,39 @@ class SpecGenerationError(ValueError):
     build a sharper retry hint without string-sniffing the message."""
 
 
-async def get_spec(doc_excerpt: str, idea_label: str, feedback: str = "", *,
-                    tenant_slug: Optional[str] = None, usage: Optional[dict] = None) -> dict:
-    """FAKE 模式（HERMES_FAKE_LLM=1）：直接用 webapp-arch.json 当 spec（title
-    换成 idea 截断），不打真实模型调用。真实模式：调用 planner 模型
-    （`agents_service.MODEL_PLANNER`，与 FR-C1 的 planner 角色共用同一个环境
-    变量配置，Doc B FR-A4 未额外要求单独的模型配置）。
+async def get_arch_spec(kind: str, doc_excerpt: str, idea_label: str, feedback: str = "", *,
+                         tenant_slug: Optional[str] = None, usage: Optional[dict] = None,
+                         system_prompt_override: Optional[str] = None) -> dict:
+    """FAKE 模式（HERMES_FAKE_LLM=1）：直接用该 kind 的 few-shot 示例当 spec
+    （title 换成 idea 截断），不打真实模型调用。真实模式：调用 planner 模型
+    （`agents_service.MODEL_PLANNER`）。
 
-    T4 健壮性修复：`max_tokens` 提到 `_SPEC_MAX_TOKENS`（≥4096，原 2200 太
-    容易在复杂架构上截断）；单次尝试超时收紧到 `_SPEC_TIMEOUT_S`（120s，比
-    live pipeline 默认的 180s 更紧，但比 spike 脚本原先包住整个 3-attempt
-    循环的 60s 宽裕得多——那个 60s 才是 spike 报告里"②超时"的真正来源，
-    见 `scripts/spike_arch_spec.py` 的修复说明）。解析失败在这里包成
-    `SpecGenerationError`，附带原始输出长度，方便调用方判断是否像是被截断。
+    `system_prompt_override`（可选，T3 skill 进化实验用）：绕过
+    `diagram_prompts` 里的常量，改用调用方传入的 prompt-template 文本——让
+    "基线 vs 候选" 对比走的是同一段生产代码，不是平行实现。fake 模式下完全
+    忽略这个参数（fake 模式本就不碰真实模型调用，见 T3 evolve 的 fake-mode
+    口径：两侧在 fake 模式下产出完全相同的 canned spec，只有渲染 --check
+    是真实的）。
 
-    `usage`（可选）：若传入，按 T1.8 口径把本次 prompt+system 长度计入
-    `chars_in`、raw 响应长度计入 `chars_out`（tokens_est 由调用方汇总 //3）。
+    `usage`（可选）：按 T1.8 口径把本次 prompt+system 长度计入 `chars_in`、
+    raw 响应长度计入 `chars_out`（tokens_est 由调用方汇总 //3）。
     `tenant_slug`（可选）：per-tenant DeepSeek key 解析（FR-B4）。"""
+    cfg = _ARCH_KIND_CONFIG[kind]
     if agents_service.FAKE:
-        spec = json.loads(_WEBAPP_EXAMPLE_JSON)
+        spec = json.loads(json.dumps(cfg["example_spec"], ensure_ascii=False))
         spec["title"] = idea_label
         if usage is not None:
             usage["chars_in"] += len(doc_excerpt) + len(idea_label)
-            usage["chars_out"] += len(_WEBAPP_EXAMPLE_JSON)
+            usage["chars_out"] += len(json.dumps(cfg["example_spec"], ensure_ascii=False))
         return spec
+    system_prompt = system_prompt_override or cfg["system"]
     prompt = _arch_spec_prompt(doc_excerpt, idea_label, feedback)
     raw = await chat_complete(
-        prompt, system=_ARCH_SPEC_SYSTEM, model=agents_service.MODEL_PLANNER,
+        prompt, system=system_prompt, model=agents_service.MODEL_PLANNER,
         temperature=0.3, max_tokens=_SPEC_MAX_TOKENS, tenant_slug=tenant_slug, timeout_s=_SPEC_TIMEOUT_S,
     )
     if usage is not None:
-        usage["chars_in"] += len(prompt) + len(_ARCH_SPEC_SYSTEM)
+        usage["chars_in"] += len(prompt) + len(system_prompt)
         usage["chars_out"] += len(raw)
     try:
         return extract_json(raw)
@@ -149,33 +185,103 @@ async def get_spec(doc_excerpt: str, idea_label: str, feedback: str = "", *,
         ) from exc
 
 
+async def get_spec(doc_excerpt: str, idea_label: str, feedback: str = "", *,
+                    tenant_slug: Optional[str] = None, usage: Optional[dict] = None) -> dict:
+    """向后兼容别名，专为 `backend/scripts/spike_arch_spec.py` 保留原始
+    签名不变——等价于 `get_arch_spec("product_arch", ...)`。不要改这个函数
+    的签名；新代码请直接调用 `get_arch_spec`。"""
+    return await get_arch_spec("product_arch", doc_excerpt, idea_label, feedback,
+                                tenant_slug=tenant_slug, usage=usage)
+
+
+async def get_swimlane_spec(doc_excerpt: str, idea_label: str, feedback: str = "", *,
+                             tenant_slug: Optional[str] = None, usage: Optional[dict] = None,
+                             system_prompt_override: Optional[str] = None) -> dict:
+    """泳道图 spec 生成 — 结构与 `get_arch_spec` 对称，独立函数而非塞进同一个
+    函数用 kind 分支，因为 schema/prompt/fake 样例三者形状都不同（lanes/
+    nodes/edges vs layers/nodes/groups/edges），硬合并只会让两条分支互相
+    绕来绕去，可读性更差。"""
+    if agents_service.FAKE:
+        spec = json.loads(json.dumps(diagram_prompts.SWIMLANE_EXAMPLE_SPEC, ensure_ascii=False))
+        spec["title"] = idea_label
+        if usage is not None:
+            usage["chars_in"] += len(doc_excerpt) + len(idea_label)
+            usage["chars_out"] += len(json.dumps(diagram_prompts.SWIMLANE_EXAMPLE_SPEC, ensure_ascii=False))
+        return spec
+    system_prompt = system_prompt_override or diagram_prompts.SWIMLANE_SYSTEM
+    prompt = _swimlane_spec_prompt(doc_excerpt, idea_label, feedback)
+    raw = await chat_complete(
+        prompt, system=system_prompt, model=agents_service.MODEL_PLANNER,
+        temperature=0.3, max_tokens=_SPEC_MAX_TOKENS, tenant_slug=tenant_slug, timeout_s=_SPEC_TIMEOUT_S,
+    )
+    if usage is not None:
+        usage["chars_in"] += len(prompt) + len(system_prompt)
+        usage["chars_out"] += len(raw)
+    try:
+        return extract_json(raw)
+    except Exception as exc:
+        raise SpecGenerationError(
+            f"{type(exc).__name__}: {exc}（原始输出 {len(raw)} 字符，可能被截断）"
+        ) from exc
+
+
+def validate_spec_for_kind(kind: str, spec: dict) -> list[str]:
+    """结构预校验入口，按 kind 分派 + （业务/产品架构额外叠加）行业分层关键字
+    预检。两段校验互补，不是互斥：`arch_spec_schema`/`swimlane_spec_schema`
+    管"这是不是一个能被渲染内核消费的合法 spec"；
+    `diagram_prompts.precheck_layered_industry` 管"这个合法 spec 是否满足
+    Doc D §3 的行业语义硬约束"。"""
+    if kind == "process_swimlane":
+        return swimlane_spec_schema.validate_spec(spec)
+    problems = arch_spec_schema.validate_spec(spec)
+    cfg = _ARCH_KIND_CONFIG[kind]
+    problems += diagram_prompts.precheck_layered_industry(spec, **cfg["precheck_kw"])
+    return problems
+
+
 # --------------------------------------------------------------------------
-# render subprocess — never import the vendored modules into this process
+# render subprocess — never import the vendored/swimlane render scripts
+# into this process
 # --------------------------------------------------------------------------
 
-def run_render(spec_path: str, outdir: str, basename: str) -> dict:
-    """Runs vendored `render_arch.py --check` as a subprocess and returns
-    the parsed `<basename>.report.json` (`{"ok": bool, "checks": [...]}`,
-    13 items per `validate.py`). Raises RuntimeError on anything that keeps
-    the report from ever being written (crash, missing system deps like
+def run_render(spec_path: str, outdir: str, basename: str, *, kind: str = "arch", animate: str = "none") -> dict:
+    """Runs the vendored `render_arch.py --check` (kind="arch", default —
+    keeps `backend/scripts/spike_arch_spec.py`'s exact 3-positional-arg call
+    working unchanged) or `backend/swimlane/render_swimlane.py --check`
+    (kind="swimlane") as a subprocess and returns the parsed
+    `<basename>.report.json`. Raises RuntimeError on anything that keeps the
+    report from ever being written (crash, missing system deps like
     `rsvg-convert`, timeout)."""
-    cmd = [sys.executable, RENDER_SCRIPT, "--spec", spec_path, "--outdir", outdir,
-           "--basename", basename, "--check"]
+    script = SWIMLANE_RENDER_SCRIPT if kind == "swimlane" else RENDER_SCRIPT
+    cmd = [sys.executable, script, "--spec", spec_path, "--outdir", outdir, "--basename", basename, "--check"]
+    if animate == "svg":
+        cmd += ["--animate", "svg"]
+    # P2-3（评审修复）：render 内部会再起 rsvg-convert 等孙进程；朴素
+    # subprocess.run 超时只杀直接子进程，孙进程成孤儿。start_new_session
+    # 把整棵进程树放进独立进程组，超时对组 SIGKILL 兜底收割。
+    popen = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, start_new_session=True)
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=_RENDER_TIMEOUT_S)
+        out, err = popen.communicate(timeout=_RENDER_TIMEOUT_S)
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f"render_arch.py 超时（>{_RENDER_TIMEOUT_S}s）: {exc}") from exc
+        try:
+            os.killpg(os.getpgid(popen.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        popen.communicate()
+        raise RuntimeError(f"{os.path.basename(script)} 超时（>{_RENDER_TIMEOUT_S}s）: {exc}") from exc
+    proc = subprocess.CompletedProcess(cmd, popen.returncode, out, err)
     report_path = os.path.join(outdir, f"{basename}.report.json")
     if not os.path.isfile(report_path):
         raise RuntimeError(
-            f"render_arch.py 未产出校验报告（exit {proc.returncode}）："
+            f"{os.path.basename(script)} 未产出校验报告（exit {proc.returncode}）："
             f"{(proc.stderr or '')[-2000:]}"
         )
     with open(report_path, encoding="utf-8") as f:
         return json.load(f)
 
 
-def _report_failures(report: dict) -> list[str]:
+def report_failures(report: dict) -> list[str]:
     return [f"{c['name']}: {c.get('detail')}" for c in report.get("checks", []) if c.get("status") == "fail"]
 
 
@@ -196,33 +302,65 @@ def _write_json(path: str, obj: dict) -> None:
         json.dump(obj, f, ensure_ascii=False, indent=2)
 
 
-def _persist_diagram(run_id: int, tenant_id: int, version: int, outdir: str, basename: str) -> tuple[int, int, str, str]:
-    """Copies the passing attempt's svg+png into `data/runs/run-<id>/` and
-    registers two Artifact rows (type=diagram_arch). Runs off the event
-    loop (asyncio.to_thread) — file IO + sqlite writes."""
+def _persist_diagram(run_id: int, tenant_id: int, version: int, outdir: str, basename: str,
+                      kind: str, animate: bool) -> dict:
+    """Copies the passing attempt's svg+png (+ `..._动态.svg` when
+    animate=True and the renderer produced an `-anim.svg`) into
+    `data/runs/run-<id>/` and registers Artifact rows. Runs off the event
+    loop (asyncio.to_thread) — file IO + sqlite writes.
+
+    Returns `{"svg_artifact_id","png_artifact_id","filename","animated_artifact_id"}`
+    (`animated_artifact_id` is None when animate=False or the renderer
+    didn't emit an anim file)."""
     run_dir = os.path.join(db.RUNS_DIR, f"run-{run_id}")
     os.makedirs(run_dir, exist_ok=True)
-    svg_filename = f"架构图_v{version}.svg"
-    png_filename = f"架构图_v{version}.png"
+    title = _TITLE_BY_KIND[kind]
+    artifact_type = _ARTIFACT_TYPE_BY_KIND[kind]
+
+    svg_filename = f"{title}_v{version}.svg"
+    png_filename = f"{title}_v{version}.png"
     svg_final = os.path.join(run_dir, svg_filename)
     png_final = os.path.join(run_dir, png_filename)
     shutil.copyfile(os.path.join(outdir, f"{basename}.svg"), svg_final)
     shutil.copyfile(os.path.join(outdir, f"{basename}.png"), png_final)
 
     svg_id = db.insert_artifact(run_id=run_id, agent_def_id=None, tenant_id=tenant_id,
-                                 type_="diagram_arch", filename=svg_filename, path=svg_final,
+                                 type_=artifact_type, filename=svg_filename, path=svg_final,
                                  version=version, size=os.path.getsize(svg_final))
     png_id = db.insert_artifact(run_id=run_id, agent_def_id=None, tenant_id=tenant_id,
-                                 type_="diagram_arch", filename=png_filename, path=png_final,
+                                 type_=artifact_type, filename=png_filename, path=png_final,
                                  version=version, size=os.path.getsize(png_final))
-    return svg_id, png_id, svg_filename, png_filename
+
+    animated_id = None
+    if animate:
+        anim_src = os.path.join(outdir, f"{basename}-anim.svg")
+        if os.path.isfile(anim_src):
+            anim_filename = f"{title}_v{version}_动态.svg"
+            anim_final = os.path.join(run_dir, anim_filename)
+            shutil.copyfile(anim_src, anim_final)
+            animated_id = db.insert_artifact(run_id=run_id, agent_def_id=None, tenant_id=tenant_id,
+                                              type_=artifact_type, filename=anim_filename, path=anim_final,
+                                              version=version, size=os.path.getsize(anim_final))
+
+    return {"svg_artifact_id": svg_id, "png_artifact_id": png_id, "filename": svg_filename,
+            "animated_artifact_id": animated_id}
 
 
 # --------------------------------------------------------------------------
-# Main SSE generator — consumed directly by the FastAPI route.
+# Main SSE generator — consumed directly by the FastAPI route(s).
 # --------------------------------------------------------------------------
 
-async def generate_arch_diagram_stream(run_id: int, ctx: auth.Ctx) -> AsyncIterator[str]:
+async def generate_diagram_stream(run_id: int, kind: str, animate: bool, ctx: auth.Ctx) -> AsyncIterator[str]:
+    """FR-D1 T1.1 unified endpoint body. `kind` in `DIAGRAM_KINDS`
+    ("business_arch"/"product_arch" render via the vendored arch-diagram
+    kernel; "process_swimlane" via `backend/swimlane/`). SSE event set is a
+    superset of the pre-existing arch-diagram-only stream: status/attempt/
+    check_report/done/error unchanged in meaning; `done` additionally
+    carries `type` (echoes `kind`) and `animated_artifact_id` (nullable)."""
+    if kind not in DIAGRAM_KINDS:
+        yield _sse({"type": "error", "message": f"不支持的图型：{kind}，只能是 {DIAGRAM_KINDS} 之一"})
+        return
+
     run = await asyncio.to_thread(db.get_pipeline_run, run_id)
     # FR-B4 T1.5 tenant isolation: a run belonging to another tenant is
     # reported identically to "doesn't exist" — no existence leak, same
@@ -240,6 +378,7 @@ async def generate_arch_diagram_stream(run_id: int, ctx: auth.Ctx) -> AsyncItera
         yield _sse({"type": "error", "message": "DEEPSEEK_API_KEY 未配置，无法调用 planner 模型"})
         return
 
+    title = _TITLE_BY_KIND[kind]
     yield _sse({"type": "status", "text": "读取需求文档摘要…"})
     doc_text = await asyncio.to_thread(_read_text, doc_artifact["path"])
     doc_excerpt = doc_text[:_DOC_EXCERPT_CHARS]
@@ -250,68 +389,99 @@ async def generate_arch_diagram_stream(run_id: int, ctx: auth.Ctx) -> AsyncItera
     pass_outdir: Optional[str] = None
     pass_basename: Optional[str] = None
     usage = {"chars_in": 0, "chars_out": 0}
+    render_kind = "swimlane" if kind == "process_swimlane" else "arch"
+    animate_flag = "svg" if animate else "none"
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         yield _sse({"type": "attempt", "n": attempt})
-        yield _sse({"type": "status", "text": f"第 {attempt} 次尝试：生成架构图 spec…"})
+        yield _sse({"type": "status", "text": f"第 {attempt} 次尝试：生成{title} spec…"})
 
         try:
-            spec = await get_spec(doc_excerpt, idea_label, feedback, tenant_slug=ctx.tenant_slug, usage=usage)
+            if kind == "process_swimlane":
+                spec = await get_swimlane_spec(doc_excerpt, idea_label, feedback,
+                                                tenant_slug=ctx.tenant_slug, usage=usage)
+            else:
+                spec = await get_arch_spec(kind, doc_excerpt, idea_label, feedback,
+                                            tenant_slug=ctx.tenant_slug, usage=usage)
         except Exception as exc:
-            # T4 修复：无论具体异常类型，一律当可重试失败处理（已经是这样），
-            # 但反馈文案改为显式点名"截断/不完整 JSON"这个最常见根因并要求
-            # 压缩规模——而不是只把原始异常文本转述回去，让模型更容易对症
-            # 下药（Doc B FR-A5 §2 原则 2：闸是脚本，但喂回的诊断要有信息量）。
+            # T4 修复：无论具体异常类型，一律当可重试失败处理，反馈文案显式
+            # 点名"截断/不完整 JSON"这个最常见根因并要求压缩规模。
             failures = [f"spec 生成/解析失败：{type(exc).__name__}: {exc}",
-                        "你的输出不是完整 JSON（可能被截断），只输出紧凑 JSON，压缩层数/节点数/label 长度，总长度控制在 2500 字符以内"]
+                        "你的输出不是完整 JSON（可能被截断），只输出紧凑 JSON，压缩规模，总长度控制在 2500 字符以内"]
             yield _sse({"type": "check_report", "passed": False, "failures": failures})
             feedback = "；".join(failures)
             continue
 
-        problems = arch_spec_schema.validate_spec(spec)
+        problems = validate_spec_for_kind(kind, spec)
         if problems:
             yield _sse({"type": "check_report", "passed": False, "failures": problems})
-            feedback = "schema 预校验未通过，请修正后重新输出完整 spec JSON：" + "；".join(problems)
+            feedback = "schema/行业规范预校验未通过，请修正后重新输出完整 spec JSON：" + "；".join(problems)
             continue
 
-        yield _sse({"type": "status", "text": "schema 预校验通过，调用渲染内核…"})
+        yield _sse({"type": "status", "text": "预校验通过，调用渲染内核…"})
 
-        outdir = tempfile.mkdtemp(prefix=f"arch-run{run_id}-a{attempt}-")
-        basename = "arch"
-        spec_path = os.path.join(outdir, "spec.json")
-        await asyncio.to_thread(_write_json, spec_path, spec)
-
+        outdir = tempfile.mkdtemp(prefix=f"diagram-run{run_id}-a{attempt}-")
+        basename = "diagram"
+        keep = False
+        # P2-2（评审修复）：mkdtemp 与清理之间隔着多个 yield，SSE 断连触发
+        # GeneratorExit 会跳过原先散落各分支的 rmtree → try/finally 兜底；
+        # finally 用同步 rmtree（GeneratorExit 传播期间不能再 await；临时目录
+        # 只有几个小文件，同步删除无阻塞之虞）。
         try:
-            report = await asyncio.to_thread(run_render, spec_path, outdir, basename)
-        except Exception as exc:
-            failures = [f"渲染子进程失败：{type(exc).__name__}: {exc}"]
-            yield _sse({"type": "check_report", "passed": False, "failures": failures})
-            feedback = "；".join(failures)
-            await asyncio.to_thread(shutil.rmtree, outdir, True)
-            continue
+            spec_path = os.path.join(outdir, "spec.json")
+            await asyncio.to_thread(_write_json, spec_path, spec)
 
-        passed = bool(report.get("ok"))
-        failures = _report_failures(report)
-        yield _sse({"type": "check_report", "passed": passed, "failures": failures})
+            try:
+                report = await asyncio.to_thread(run_render, spec_path, outdir, basename,
+                                                  kind=render_kind, animate=animate_flag)
+            except Exception as exc:
+                failures = [f"渲染子进程失败：{type(exc).__name__}: {exc}"]
+                yield _sse({"type": "check_report", "passed": False, "failures": failures})
+                feedback = "；".join(failures)
+                continue
 
-        if passed:
-            pass_outdir, pass_basename = outdir, basename
-            break
-        feedback = "render --check 未通过，请修正以下问题后重新产出完整 spec JSON：" + "；".join(failures)
-        await asyncio.to_thread(shutil.rmtree, outdir, True)
+            passed = bool(report.get("ok"))
+            failures = report_failures(report)
+            yield _sse({"type": "check_report", "passed": passed, "failures": failures})
+
+            if passed:
+                pass_outdir, pass_basename = outdir, basename
+                keep = True
+                break
+            feedback = "render --check 未通过，请修正以下问题后重新产出完整 spec JSON：" + "；".join(failures)
+        finally:
+            if not keep:
+                shutil.rmtree(outdir, True)
 
     tokens_est = (usage["chars_in"] + usage["chars_out"]) // 3
     await asyncio.to_thread(db.insert_usage_log, tenant_id=ctx.tenant_id, kind="diagram", tokens_est=tokens_est)
 
     if not passed or pass_outdir is None or pass_basename is None:
-        yield _sse({"type": "error", "message": f"架构图生成失败（已重试 {MAX_ATTEMPTS} 次），未存入 Artifact"})
+        yield _sse({"type": "error", "message": f"{title}生成失败（已重试 {MAX_ATTEMPTS} 次），未存入 Artifact"})
         return
 
     yield _sse({"type": "status", "text": "校验通过，落盘并登记 Artifact…"})
     version = doc_artifact["version"]
-    svg_id, png_id, svg_filename, _png_filename = await asyncio.to_thread(
-        _persist_diagram, run_id, ctx.tenant_id, version, pass_outdir, pass_basename
-    )
+    result = await asyncio.to_thread(_persist_diagram, run_id, ctx.tenant_id, version,
+                                      pass_outdir, pass_basename, kind, animate)
     await asyncio.to_thread(shutil.rmtree, pass_outdir, True)
 
-    yield _sse({"type": "done", "svg_artifact_id": svg_id, "png_artifact_id": png_id, "filename": svg_filename})
+    # NB: the SSE envelope's own `type` field is the event-type discriminator
+    # ("done", matched by every consumer incl. this module's own tests) —
+    # the diagram kind is carried in a *different* key, `diagram_type`, so it
+    # can never collide with (and silently clobber, as a first draft of this
+    # line briefly did) that discriminator.
+    yield _sse({"type": "done", "svg_artifact_id": result["svg_artifact_id"],
+                "png_artifact_id": result["png_artifact_id"], "filename": result["filename"],
+                "diagram_type": kind, "animated_artifact_id": result["animated_artifact_id"]})
+
+
+async def generate_arch_diagram_stream(run_id: int, ctx: auth.Ctx) -> AsyncIterator[str]:
+    """Legacy alias for `POST /api/runs/{id}/arch-diagram` (Doc D NFR-5
+    compat) — see this module's docstring "旧路由兼容口径" section for the
+    exact compatibility contract (URL/SSE-vocabulary/artifact-kind frozen;
+    generated diagram *content* upgrades to the new product_arch industry
+    prompt, which is the intended effect of this iteration, not a
+    regression)."""
+    async for sse in generate_diagram_stream(run_id, "product_arch", False, ctx):
+        yield sse

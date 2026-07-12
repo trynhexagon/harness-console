@@ -22,7 +22,7 @@ REQUIRED_AGENT_H2 = [
 ]
 REQUIRED_MEMORY_LAYER_PREFIXES = ["L0", "L1", "L2", "L3"]
 FORBIDDEN_PATTERN = re.compile(r"任意|无限制|绕过|不受限")
-VALID_RUNTIMES = {"hermes", "claude-code"}
+VALID_RUNTIMES = {"hermes", "opencode"}
 
 
 @dataclass
