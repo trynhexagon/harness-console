@@ -6,8 +6,18 @@ function App() {
   const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
   const agents = window.HERMES_AGENTS;
 
-  // --- top-level view: 'console' | 'projects' | 'library' | 'settings' ---
-  const [view, setView] = useStateApp('projects');
+  // --- top-level view: 'console' | 'projects' | 'library' | 'settings' | 'agents' ---
+  // Default stays 'projects' (unchanged) unless the page was opened with ?goal=...
+  // (arrival from the Live page's "新建 Agent" quick-entry card), in which case we
+  // land directly on the Agents view so AgentsView's own mount effect can pick up
+  // the ?goal= param, prefill the composer, and clear the query string.
+  const [view, setView] = useStateApp(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('goal') ? 'agents' : 'projects';
+    } catch (e) {
+      return 'projects';
+    }
+  });
   // --- selected project ---
   const [projects, setProjects] = useStateApp(window.PROJECTS);
   const [currentProjectId, setCurrentProjectId] = useStateApp(2891);
@@ -48,6 +58,31 @@ function App() {
 
   // --- inspector tab ---
   const [tab, setTab] = useStateApp('memory');
+
+  // --- Agents registry (M1 iteration) ---
+  // Canonical agents state lives here (mirrors how `projects` is already lifted to
+  // App level) so both the NavRail badge count and the Agents view stay in sync
+  // off a single GET /api/agents fetch + explicit refreshAgents() after mutations.
+  const [agentsList, setAgentsList] = useStateApp([]);
+  const [agentsMeta, setAgentsMeta] = useStateApp({ builtin_count: 0, user_count: 0 });
+  const [agentsLoaded, setAgentsLoaded] = useStateApp(false);
+  const [agentsError, setAgentsError] = useStateApp(null);
+  const refreshAgents = useCallbackApp(async () => {
+    try {
+      const resp = await fetch('/api/agents');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const j = await resp.json();
+      setAgentsList(Array.isArray(j.agents) ? j.agents : []);
+      setAgentsMeta({ builtin_count: j.builtin_count ?? 0, user_count: j.user_count ?? 0 });
+      setAgentsError(null);
+    } catch (e) {
+      setAgentsError(e?.message || '网络错误');
+    } finally {
+      setAgentsLoaded(true);
+    }
+  }, []);
+  // fetched once when the console loads (not lazily on first visit to the Agents view)
+  useEffectApp(() => { refreshAgents(); }, [refreshAgents]);
 
   // theme
   useEffectApp(() => {
@@ -264,12 +299,12 @@ function App() {
         runState={runState}
         onRun={() => runPipeline()}
         onReset={onReset}
-        project={{ workspace: 'fenghuang-tech', name: view === 'console' ? `#${currentProject.id} ${currentProject.name}` : '所有项目' }}
+        project={{ workspace: 'fenghuang-tech', name: view === 'console' ? `#${currentProject.id} ${currentProject.name}` : view === 'agents' ? 'Agents' : '所有项目' }}
         view={view}
         onBackToProjects={() => setView('projects')}
       />
       <div className="app-body">
-        <NavRail view={view} setView={setView} />
+        <NavRail view={view} setView={setView} agentsCount={agentsList.length} />
         {view === 'console' && (
           <div className="console-grid">
             <AgentRail
@@ -311,6 +346,15 @@ function App() {
               flashSkill={flashSkill}
             />
           </div>
+        )}
+        {view === 'agents' && (
+          <AgentsView
+            agents={agentsList}
+            agentsMeta={agentsMeta}
+            agentsLoaded={agentsLoaded}
+            agentsError={agentsError}
+            refreshAgents={refreshAgents}
+          />
         )}
         {view === 'projects' && (
           <ProjectsView

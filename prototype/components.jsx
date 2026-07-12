@@ -28,7 +28,7 @@ function Header({ runState, onRun, onReset, project, view, onBackToProjects }) {
     <header className="hdr">
       <div className="hdr-brand">
         <div className="hdr-logo">H</div>
-        <div className="hdr-title">HERMES<span className="v">v0.4.2-rc</span></div>
+        <div className="hdr-title">HERMES<span className="v">v0.5.0-agents</span></div>
       </div>
       <nav className="pagenav">
         <a className="pn" href="/">Live Pipeline</a>
