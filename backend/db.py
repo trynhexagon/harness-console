@@ -1679,6 +1679,74 @@ def count_skill_evolutions_for_tenant(skill_def_id: int, tenant_id: int) -> int:
 
 
 # --------------------------------------------------------------------------
+# Skill 统计聚合查询（GET /api/skills/stats — 2026-07 图表增量）
+#
+# 读模型口径见 skills_service.get_skills_stats 的 docstring；这里只提供 4 条
+# 窄查询（+复用 list_skill_defs 共 5 条 SQL），聚合/归日全部在 Python 侧做。
+# `since_iso` 过滤靠 ISO-8601 字符串前缀序（created_at 均以 YYYY-MM-DD 开头，
+# 字典序=时间序）；调用方把窗口起点放宽一天，Python 侧按本地时区精确归日后
+# 再丢弃窗口外的行，避免 ±时区偏移在 SQL 字符串比较处漏行。
+# --------------------------------------------------------------------------
+
+def list_artifact_events_for_stats(tenant_id: int, types: tuple[str, ...], since_iso: str) -> list[sqlite3.Row]:
+    """本租户、指定 artifact type 集合、窗口内的 (type, created_at) 行 ——
+    skill 使用序列的主数据源（type→skill slug 映射在 service 层）。"""
+    conn = get_conn()
+    placeholders = ",".join("?" for _ in types)
+    return conn.execute(
+        f"SELECT type, created_at FROM artifact WHERE tenant_id=? AND type IN ({placeholders}) AND created_at >= ?",
+        (tenant_id, *types, since_iso),
+    ).fetchall()
+
+
+def list_pdf_usage_events_for_stats(tenant_id: int, since_iso: str) -> list[sqlite3.Row]:
+    """usage_log kind='pdf' 的事件行（→ pdf-export skill）——PDF 导出不产
+    artifact 行，只有 usage_log 记账（见 app.artifact_pdf 的补丁注释）。"""
+    conn = get_conn()
+    return conn.execute(
+        "SELECT created_at FROM usage_log WHERE tenant_id=? AND kind='pdf' AND created_at >= ?",
+        (tenant_id, since_iso),
+    ).fetchall()
+
+
+def list_skill_version_events_visible(tenant_id: int) -> list[sqlite3.Row]:
+    """全部 skill 的版本行（构建历程事件源，全量不设时间窗），带 slug；
+    draft 可见性规则与 `list_versions_for_skill_visible` 完全一致（不让租户
+    看到别家的进化候选草稿）。`published_at` = 把该行发布出去的那次 evolution
+    的 decided_at（不限租户——发布是全局可见的目录事实，只取其时间戳，不带
+    任何该租户的实验内容），NULL = 该行不是经 evolution 发布的（种子行/仍是
+    draft/独立发布无 decided 记录），service 层回落用 created_at。"""
+    conn = get_conn()
+    return conn.execute(
+        """SELECT sv.id, sv.skill_def_id, sv.version, sv.status, sv.created_at,
+                  sd.slug AS slug,
+                  (SELECT se.decided_at FROM skill_evolution se
+                    WHERE se.candidate_version_id = sv.id AND se.decision='published'
+                    ORDER BY se.id DESC LIMIT 1) AS published_at
+           FROM skill_version sv JOIN skill_def sd ON sd.id = sv.skill_def_id
+           WHERE sv.status != 'draft' OR NOT EXISTS (
+                 SELECT 1 FROM skill_evolution se2
+                 WHERE se2.candidate_version_id = sv.id AND se2.tenant_id != ?
+           )
+           ORDER BY sv.skill_def_id ASC, sv.id ASC""",
+        (tenant_id,),
+    ).fetchall()
+
+
+def list_skill_evolution_events_for_tenant(tenant_id: int) -> list[sqlite3.Row]:
+    """本租户的全部 evolution 行（构建历程事件源，跨 skill 一次取齐），带
+    slug。租户过滤口径与 `list_skill_evolutions_for_skill` 相同。"""
+    conn = get_conn()
+    return conn.execute(
+        """SELECT se.id, se.skill_def_id, se.status, se.decision, se.created_at, se.decided_at,
+                  sd.slug AS slug
+           FROM skill_evolution se JOIN skill_def sd ON sd.id = se.skill_def_id
+           WHERE se.tenant_id=? ORDER BY se.id ASC""",
+        (tenant_id,),
+    ).fetchall()
+
+
+# --------------------------------------------------------------------------
 # FR-D2 · Console monitor aggregate queries (GET /api/monitor)
 # --------------------------------------------------------------------------
 

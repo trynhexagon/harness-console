@@ -2358,6 +2358,13 @@ button { font-family: inherit; }
 
 .skd-modal { width: 720px; max-height: 86vh; }
 .skd-body { display: flex; flex-direction: column; gap: 4px; }
+/* 2026-07 图表增量修缮：.skd-body 同时是 .proj-modal-body（flex:1 +
+   overflow-y:auto 的滚动容器）。flex 列容器里子项默认 flex-shrink:1，内容一
+   旦超高，带 overflow:auto 的子项（.skd-md-wrap，自动最小尺寸=0）会被压到
+   ~0 高（实测 26px/内容 1743px——统计两块加入后首次越过容器高度触发；同
+   .agents-view 段注释与 own-mem 的 flex+overflow 坑）。滚动交给容器本身，
+   子项一律不准压缩。 */
+.skd-body > * { flex-shrink: 0; }
 .skd-desc { font-size: 12.5px; color: var(--ink-3); line-height: 1.6; padding-bottom: 12px; border-bottom: 1px dashed var(--line); margin-bottom: 6px; }
 .skd-md-wrap { border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: 12px 14px; max-height: 260px; overflow-y: auto; margin-bottom: 16px; }
 .skd-empty-line { font-size: 11.5px; color: var(--muted); padding: 6px 0; }
@@ -2436,3 +2443,137 @@ button { font-family: inherit; }
   opacity: 0.45; cursor: not-allowed;
 }
 .hdr-btn:disabled:hover, .skd-evo-row-btn:disabled:hover { background: transparent; color: var(--ink-3); border-color: var(--line-2); }
+
+/* ── Skill Library 统计图表（2026-07 图表增量，skill-charts.jsx）─────────────
+   全手写 SVG 图形的配套样式。命名前缀 slc-。热力图五档强度用
+   color-mix(in srgb, var(--accent) X%, transparent) 相对 accent 取色，两主题
+   自动跟随（暗色 accent 本身更亮，无需单独覆写强度档）。
+   --fable/--sonnet 原本 scoped 在 .agents-view（见该段注释）；时间线的
+   evolution_published 需要紫色，这里在 .slc 作用域按相同取值再声明一份，
+   不打扰全局也不依赖 .agents-view 祖先。 ─────────────────────────────────── */
+.slc {
+  --fable: oklch(0.5 0.16 300);
+  --sonnet: oklch(0.53 0.13 70);
+}
+[data-theme="dark"] .slc {
+  --fable: oklch(0.76 0.12 300);
+  --sonnet: oklch(0.79 0.12 70);
+}
+
+/* 概览区（可折叠 details，默认展开） */
+.slc-overview { margin: 14px 32px 0; }
+.slc-overview > summary {
+  cursor: pointer; user-select: none; list-style: none;
+  display: flex; align-items: baseline; gap: 10px;
+  font-size: 12px; font-weight: 700; color: var(--ink-2); padding: 2px 0 8px;
+}
+.slc-overview > summary::-webkit-details-marker { display: none; }
+.slc-overview > summary::before { content: "▸"; font-size: 10px; color: var(--muted); transition: transform 0.15s ease; }
+.slc-overview[open] > summary::before { transform: rotate(90deg); }
+.slc-overview-hint { font-family: var(--font-mono); font-size: 10px; font-weight: 400; color: var(--muted); }
+.slc-overview-warn { margin: 0 0 4px; }
+.slc-cards { display: flex; gap: 14px; flex-wrap: wrap; align-items: stretch; }
+
+/* 图卡外壳：标题小字 + 右侧口径脚注（截断 + title 悬浮全文） */
+.slc-card {
+  flex: 1 1 340px; min-width: 300px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px 14px; box-shadow: var(--shadow-sm);
+}
+.slc-card-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.slc-card-title { font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: var(--ink-2); flex: none; }
+.slc-card-foot {
+  flex: 1; min-width: 0; text-align: right; font-size: 9.5px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help;
+}
+.slc-empty { font-size: 11.5px; color: var(--muted); border: 1px dashed var(--line-2); border-radius: 8px; padding: 18px 12px; text-align: center; }
+
+/* 热力图 */
+.slc-hm-wrap { display: flex; flex-direction: column; gap: 6px; }
+.slc-hm-axis { font-family: var(--font-mono); font-size: 7.5px; fill: var(--muted); }
+.slc-hm-cell { transform-box: fill-box; transform-origin: center; animation: slcCellIn 0.3s ease both; }
+@keyframes slcCellIn { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: scale(1); } }
+/* 五档强度：0=无事件底色（--line-2 半透明——比 --line 深一档：暗色主题里
+   --line(#2F2C26) 与 --panel-2(#25221E) 几乎同色，格子会隐形，实测于详情页
+   单 skill 热力图），1-4 档 accent 渐进（暗色 l1 提到 32% 保低档可辨）。 */
+.slc-hm-l0 { fill: color-mix(in srgb, var(--line-2) 62%, transparent); }
+.slc-hm-l1 { fill: color-mix(in srgb, var(--accent) 25%, transparent); }
+.slc-hm-l2 { fill: color-mix(in srgb, var(--accent) 48%, transparent); }
+.slc-hm-l3 { fill: color-mix(in srgb, var(--accent) 72%, transparent); }
+.slc-hm-l4 { fill: var(--accent); }
+[data-theme="dark"] .slc-hm-l0 { fill: color-mix(in srgb, var(--line-3) 48%, transparent); }
+[data-theme="dark"] .slc-hm-l1 { fill: color-mix(in srgb, var(--accent) 32%, transparent); }
+.slc-hm-legend {
+  display: flex; align-items: center; gap: 4px; justify-content: flex-end;
+  font-family: var(--font-mono); font-size: 9px; color: var(--muted);
+}
+.slc-hm-legend i { width: 10px; height: 10px; border-radius: 2.5px; display: inline-block; }
+.slc-hm-legend i.slc-hm-l0 { background: color-mix(in srgb, var(--line-2) 62%, transparent); }
+.slc-hm-legend i.slc-hm-l1 { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.slc-hm-legend i.slc-hm-l2 { background: color-mix(in srgb, var(--accent) 48%, transparent); }
+.slc-hm-legend i.slc-hm-l3 { background: color-mix(in srgb, var(--accent) 72%, transparent); }
+.slc-hm-legend i.slc-hm-l4 { background: var(--accent); }
+[data-theme="dark"] .slc-hm-legend i.slc-hm-l0 { background: color-mix(in srgb, var(--line-3) 48%, transparent); }
+[data-theme="dark"] .slc-hm-legend i.slc-hm-l1 { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+
+/* 用量排行（横向条形） */
+.slc-rank { display: flex; flex-direction: column; gap: 7px; }
+.slc-rank-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.slc-rank-idx { font-family: var(--font-mono); font-size: 9px; color: var(--muted); width: 12px; text-align: right; flex: none; }
+.slc-rank-name {
+  flex: none; width: 128px; font-size: 11px; color: var(--ink-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.slc-rank-track { flex: 1; height: 12px; background: color-mix(in srgb, var(--line) 55%, transparent); border-radius: 4px; overflow: hidden; }
+.slc-rank-fill {
+  display: block; height: 100%; border-radius: 4px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, transparent), var(--accent));
+  animation: slcBarIn 0.6s ease both;
+}
+@keyframes slcBarIn { from { width: 0; } }
+.slc-rank-num { font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; color: var(--ink-2); width: 34px; text-align: right; flex: none; }
+
+/* 卡片 sparkline（28 天迷你面积线） */
+.sl-card-spark { height: 28px; margin-top: 2px; }
+.slc-spark { display: block; width: 100%; height: 28px; }
+.slc-spark-area { fill: color-mix(in srgb, var(--accent) 14%, transparent); }
+.slc-spark-line { stroke: var(--accent); stroke-width: 1.3; }
+.slc-spark-flat { stroke: var(--line-2); stroke-width: 1; stroke-dasharray: 3 3; }
+
+/* 详情页统计块 + 构建历程时间线 */
+.skd-stats-block {
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2);
+  padding: 12px 14px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px;
+}
+.slc-block-foot { font-size: 9.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
+.slc-tl-wrap { display: flex; flex-direction: column; gap: 6px; }
+.slc-tl-axis { stroke: var(--line-2); stroke-width: 1; }
+.slc-tl-tick { stroke: var(--line-3); stroke-width: 1; }
+.slc-tl-ticklabel { font-family: var(--font-mono); font-size: 8.5px; fill: var(--muted); }
+.slc-tl-pt { animation: slcCellIn 0.35s ease both; transform-box: fill-box; transform-origin: center; }
+.slc-tl-drop { stroke: var(--line-2); stroke-width: 1; stroke-dasharray: 2 2; }
+.slc-tl-dot { stroke: var(--panel-2); stroke-width: 1.5; }
+.slc-tl-cross line { stroke-width: 2; stroke-linecap: round; }
+/* kind 色语义：seeded=faint · version_published=绿 · version_draft=灰 ·
+   evolution_triggered=accent · evolution_published=紫(--fable) ·
+   evolution_discarded=灰叉 */
+.slc-tl-pt.seeded .slc-tl-dot { fill: var(--line-3); }
+.slc-tl-pt.draft .slc-tl-dot { fill: var(--muted); }
+.slc-tl-pt.published .slc-tl-dot { fill: var(--green); }
+.slc-tl-pt.triggered .slc-tl-dot { fill: var(--accent); }
+.slc-tl-pt.evopub .slc-tl-dot { fill: var(--fable); }
+.slc-tl-pt.discarded .slc-tl-cross line { stroke: var(--muted); }
+.slc-tl-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 9.5px; color: var(--ink-3); }
+.slc-tl-lg { display: inline-flex; align-items: center; gap: 4px; }
+.slc-tl-lg i { font-style: normal; font-size: 9px; }
+.slc-tl-lg.seeded i { color: var(--line-3); }
+.slc-tl-lg.draft i { color: var(--muted); }
+.slc-tl-lg.published i { color: var(--green); }
+.slc-tl-lg.triggered i { color: var(--accent); }
+.slc-tl-lg.evopub i { color: var(--fable); }
+.slc-tl-lg.discarded i { color: var(--muted); }
+
+/* 动画降级：prefers-reduced-motion 时热力图渐入/排行条生长/时间线点渐入全关 */
+@media (prefers-reduced-motion: reduce) {
+  .slc-hm-cell, .slc-rank-fill, .slc-tl-pt { animation: none; }
+}

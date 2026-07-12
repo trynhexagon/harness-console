@@ -90,7 +90,7 @@ function slRelativeTime(iso) {
 }
 
 // ─── card grid ────────────────────────────────────────────────────────────
-function SlCard({ skill, onOpen }) {
+function SlCard({ skill, series, onOpen }) {
   const pub = skill.published_version;
   return (
     <button type="button" className="sl-card" onClick={onOpen}>
@@ -104,6 +104,11 @@ function SlCard({ skill, onOpen }) {
         {skill.status && <span className="sl-status-chip">{skill.status}</span>}
       </div>
       <div className="sl-card-desc">{skill.description || '—'}</div>
+      {/* 28 天迷你趋势（2026-07 图表增量）：series 缺失（demo/不可观测）时
+          ScSparkline 返回 null——整个区域不渲染，卡片不为空数据留白。 */}
+      {Array.isArray(series) && (
+        <div className="sl-card-spark slc"><ScSparkline series={series} /></div>
+      )}
       <div className="sl-card-foot">
         <span>版本 {skill.versions_count ?? 0}</span>
         <span>进化 {skill.evolutions_count ?? 0}</span>
@@ -234,7 +239,10 @@ class SlErrorBoundary extends React.Component {
 }
 
 // ─── detail modal ─────────────────────────────────────────────────────────
-function SlDetailModal({ skillId, me, onClose, onChanged }) {
+// `stats` = SkillLibraryView 挂载时一次拉取的 GET /api/skills/stats 快照——
+// 详情打开不再单独请求（任务契约）；stats 加载失败/未就绪时两个统计块显示
+// 温和占位，不影响详情其余部分。
+function SlDetailModal({ skillId, me, stats, onClose, onChanged }) {
   const [state, setState] = useSL({ loading: true, error: null, data: null });
   const [evolvePanel, setEvolvePanel] = useSL(null);
   // 联合追加：版本历史 [查看内容] 打开的版本 content_md 查看器
@@ -455,6 +463,33 @@ function SlDetailModal({ skillId, me, onClose, onChanged }) {
                 {data.content_md ? <MdLite text={data.content_md} /> : <div className="skd-empty-line">该 Skill 未提供 content_md</div>}
               </div>
 
+              {/* ── 统计两块（2026-07 图表增量）：单 skill 热力图 + 构建历程。
+                  数据来自列表视图一次拉取的 stats 快照；series 无此 slug =
+                  映射覆盖不到（demo/mermaid-lite）或窗口内确无事件 → 空态
+                  文案，不编数字。 */}
+              <div className="proj-modal-section-label">使用热力图（{stats ? `${stats.days} 天` : '84 天'}）</div>
+              <div className="slc skd-stats-block">
+                {stats ? (
+                  <>
+                    <ScHeatmap series={stats.series && skill.slug ? stats.series[skill.slug] : null}
+                               start={stats.start} days={stats.days} hoverUnit="次"
+                               emptyText="暂无使用事件（口径见脚注）" />
+                    <div className="slc-block-foot" title={stats.mapping_note}>{stats.mapping_note}</div>
+                  </>
+                ) : (
+                  <div className="skd-empty-line">统计数据不可用（可回列表点"刷新"重试）</div>
+                )}
+              </div>
+
+              <div className="proj-modal-section-label">构建历程</div>
+              <div className="slc skd-stats-block">
+                {stats ? (
+                  <ScTimeline events={(stats.events || []).filter((ev) => ev.skill_slug === skill.slug)} />
+                ) : (
+                  <div className="skd-empty-line">统计数据不可用（可回列表点"刷新"重试）</div>
+                )}
+              </div>
+
               <div className="proj-modal-section-label">版本历史</div>
               <div className="skd-version-list">
                 {versions.length === 0 && <div className="skd-empty-line" style={{ padding: '10px 12px' }}>暂无版本</div>}
@@ -544,13 +579,20 @@ function SlDetailModal({ skillId, me, onClose, onChanged }) {
 }
 
 // ─── main view ──────────────────────────────────────────────────────────────
-function SkillLibraryView({ me }) {
+// `authVersion`（app.jsx）：登录/登出/换租户时 bump——stats 与 skills 都是
+// 租户视角数据，须随身份重拉（与 MarketView 同一模式）。
+function SkillLibraryView({ me, authVersion }) {
   const [skills, setSkills] = useSL([]);
   const [loaded, setLoaded] = useSL(false);
   const [error, setError] = useSL(null);
   const [query, setQuery] = useSL('');
   const [kindFilter, setKindFilter] = useSL('all');
   const [selectedId, setSelectedId] = useSL(null);
+  // 统计快照（2026-07 图表增量）：挂载时一次 GET /api/skills/stats，概览/
+  // 卡片 sparkline/详情两块全部消费这一份；失败只打概览区横幅，其余功能照常。
+  const [stats, setStats] = useSL(null);
+  const [statsError, setStatsError] = useSL(null);
+  const [statsLoading, setStatsLoading] = useSL(true);
 
   const refresh = useCallbackSL(async () => {
     try {
@@ -566,7 +608,26 @@ function SkillLibraryView({ me }) {
     }
   }, []);
 
-  useEffectSL(() => { refresh(); }, [refresh]);
+  const loadStats = useCallbackSL(async () => {
+    setStatsLoading(true);
+    try {
+      const resp = await hzFetch('/api/skills/stats');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const j = await resp.json();
+      setStats(j);
+      setStatsError(null);
+    } catch (e) {
+      setStatsError(e?.message || '网络错误');
+    } finally {
+      setStatsLoading(false);
+    }
+  }, []);
+
+  // authVersion 变化（登录/登出）→ 列表与统计都按新身份重拉；401 由 hzFetch
+  // 统一清 token 并触发 app 级 onAuthChanged → authVersion bump → 走到这里。
+  useEffectSL(() => { refresh(); loadStats(); }, [refresh, loadStats, authVersion]);
+
+  const refreshAll = useCallbackSL(() => { refresh(); loadStats(); }, [refresh, loadStats]);
 
   const list = skills.filter((s) => {
     if (kindFilter !== 'all' && s.kind !== kindFilter) return false;
@@ -587,13 +648,17 @@ function SkillLibraryView({ me }) {
           <p>跨 Agent 的能力目录 — 真实数据：Skill 计数、版本与进化历史均来自后端，点击任一卡片查看详情。</p>
         </div>
         <div className="proj-head-r">
-          <button className="hdr-btn" onClick={refresh} title="重新拉取 Skill 列表">刷新</button>
+          <button className="hdr-btn" onClick={refreshAll} title="重新拉取 Skill 列表与使用统计">刷新</button>
           {/* 旧「注册新 Skill」入口范围外（Doc B §9-5 待拍板），保留但不接线 */}
           <button className="hdr-btn primary" disabled title="范围外 — 待拍板（Doc B §9-5）">+ 注册新 Skill</button>
         </div>
       </div>
 
       {error && <div className="av-fetch-warn" style={{ margin: '12px 32px 0' }}>加载 Skill 列表失败：{error}（后端可能未就绪，可点击"刷新"重试）</div>}
+
+      {/* 库级统计概览（2026-07 图表增量）：热力图 + 用量排行，插在头部与卡片
+          网格之间；统计失败只在这块打横幅（SkillStatsOverview 内部），列表照常。 */}
+      <SkillStatsOverview stats={stats} error={statsError} loading={statsLoading} />
 
       <div className="proj-toolbar">
         <div className="proj-filter-group">
@@ -614,12 +679,18 @@ function SkillLibraryView({ me }) {
         <div className="proj-empty">没有匹配当前筛选条件的 Skill</div>
       ) : (
         <div className="sl-grid">
-          {list.map((s) => <SlCard key={s.id} skill={s} onOpen={() => setSelectedId(s.id)} />)}
+          {list.map((s) => (
+            <SlCard key={s.id} skill={s}
+                    series={stats && stats.series ? stats.series[s.slug] : null}
+                    onOpen={() => setSelectedId(s.id)} />
+          ))}
         </div>
       )}
 
       {selectedId != null && (
-        <SlDetailModal skillId={selectedId} me={me} onClose={() => setSelectedId(null)} onChanged={refresh} />
+        <SlDetailModal skillId={selectedId} me={me} stats={stats}
+                       onClose={() => setSelectedId(null)}
+                       onChanged={refreshAll} />
       )}
     </div>
   );

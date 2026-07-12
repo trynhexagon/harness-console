@@ -424,6 +424,12 @@ async def artifact_pdf(artifact_id: int, ctx: Ctx = Depends(auth.get_ctx)):
     except Exception as exc:  # ImportError(缺 weasyprint/系统库) 或渲染期任何异常
         return JSONResponse({"error": type(exc).__name__, "message": str(exc)}, status_code=500)
 
+    # Skill 统计补记账（2026-07 图表增量）：PDF 成功生成后记一条 usage_log
+    # (kind='pdf', tokens_est=0 —— 无模型调用，纯事件计数)，供 GET
+    # /api/skills/stats 映射为 pdf-export skill 的每日使用序列；失败路径
+    # （上面的 500）不记账，只数真实产出。
+    await asyncio.to_thread(db.insert_usage_log, tenant_id=ctx.tenant_id, kind="pdf", tokens_est=0)
+
     return Response(content=pdf_bytes, media_type="application/pdf",
                      headers={"Content-Disposition": _content_disposition(filename)})
 
@@ -478,6 +484,18 @@ async def create_arch_diagram(run_id: int, ctx: Ctx = Depends(auth.get_ctx)):
 async def list_skills(ctx: Ctx = Depends(auth.get_ctx)):
     skills = await asyncio.to_thread(skills_service.list_skills_summary, ctx)
     return {"skills": skills}
+
+
+@app.get("/api/skills/stats")
+async def skills_stats(days: int = skills_service.STATS_DEFAULT_DAYS, ctx: Ctx = Depends(auth.get_ctx)):
+    """Skill Library 统计图表聚合（2026-07 图表增量）——热力图/排行/sparkline/
+    构建历程一次取齐；口径与数据源见 skills_service.get_skills_stats。只读、
+    全角色可看（与 GET /api/skills 同档）。
+
+    ⚠️ 路由顺序契约：本路由必须声明在 `GET /api/skills/{skill_id}` **之前**
+    ——那条的 path param 是 int 类型，"stats" 会在它那里 422 而不是继续匹配。
+    days 越界值在 service 侧钳制到 [1, 366]，不回 4xx（读接口宽进）。"""
+    return await asyncio.to_thread(skills_service.get_skills_stats, ctx, days)
 
 
 @app.get("/api/skills/{skill_id}")

@@ -273,7 +273,9 @@ function App() {
             onNewProject={() => { window.location.href = '/'; }}
           />
         )}
-        {view === 'library' && <SkillLibraryView me={me} />}
+        {/* authVersion（2026-07 图表增量）：Library 自持 stats/skills 两个
+            fetch，登录/登出时靠它重拉（同 MarketView 的既有模式）。 */}
+        {view === 'library' && <SkillLibraryView me={me} authVersion={authVersion} />}
         {view === 'settings' && <SettingsView me={me} />}
       </div>
 

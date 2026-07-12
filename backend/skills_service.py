@@ -42,6 +42,7 @@ import re
 import shutil
 import sqlite3
 import tempfile
+from datetime import datetime, timedelta
 from typing import AsyncIterator, Optional
 
 from . import agents_service, auth, db, diagram_service
@@ -105,6 +106,166 @@ def get_skill_detail(skill_id: int, ctx: auth.Ctx) -> Optional[dict]:
         "content_md": pub["content_md"] if pub else None,
         "versions": [_version_card(v) for v in versions],
         "evolutions": [_evolution_summary(e) for e in evolutions],
+    }
+
+
+# --------------------------------------------------------------------------
+# 统计读模型（GET /api/skills/stats — 2026-07 图表增量）
+#
+# 数据诚实口径（红线）：schema 没有 per-skill 调用埋点（见模块 docstring
+# 「usage stats 口径」），所以"使用量"是**映射估算**——artifact 落盘行按 type
+# 映射到产它的 skill、usage_log kind='pdf' 映射到 pdf-export；映射覆盖不到的
+# skill（mermaid-lite 前端渲染不可观测、demo 演示条目无真实能力）在 series
+# 里**根本不出现**，前端画空态而不是编数字。口径原文随响应下发
+# （mapping_note），前端逐图脚注展示。
+# --------------------------------------------------------------------------
+
+STATS_DEFAULT_DAYS = 84
+STATS_MAX_DAYS = 366
+
+# artifact.type → 产出它的 skill slug（估算映射，见 STATS_MAPPING_NOTE）。
+STATS_ARTIFACT_TYPE_TO_SLUG = {
+    "diagram_arch": "arch-diagram-service",
+    "diagram_flow": "swimlane-renderer",
+    "doc": "doc-persist",
+}
+STATS_PDF_SLUG = "pdf-export"  # usage_log kind='pdf' → pdf-export
+
+STATS_MAPPING_NOTE = (
+    "使用量为映射估算：diagram_arch→arch-diagram-service；diagram_flow→swimlane-renderer；"
+    "doc→doc-persist；usage_log kind=pdf→pdf-export；mermaid-lite 为前端渲染不可观测；"
+    "演示条目无真实事件；事件按 artifact 落盘行计数（一次图谱生成产 SVG+PNG(+动图) 记 2-3 行）"
+)
+
+
+def _stats_local_date(iso_str) -> Optional[str]:
+    """created_at/decided_at → 本地时区 'YYYY-MM-DD'。aware（现役 now_iso /
+    种子常量都带 offset）→ astimezone 归本地；naive（历史遗留行）→ 按当时的
+    本地墙钟原样取日期；解析失败 → None（该行不进任何桶，不猜）。"""
+    if not iso_str:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(iso_str))
+    except (ValueError, TypeError):
+        return None
+    if dt.tzinfo is not None:
+        dt = dt.astimezone()
+    return dt.date().isoformat()
+
+
+def get_skills_stats(ctx: auth.Ctx, days: int = STATS_DEFAULT_DAYS) -> dict:
+    """聚合读模型，一次响应喂饱库级热力图/排行、卡片 sparkline、详情页单
+    skill 热力图与构建历程时间线。5 条 SQL（defs / artifacts / pdf usage /
+    versions / evolutions），归日与聚合全在 Python 侧。
+
+    - series/daily_total/totals.events|artifacts：**窗口内**（days 天，含今天）
+      的每日事件数；仅有数据的 skill 出现在 series。
+    - events（构建历程）：skill_version + skill_evolution **全量**（不设窗），
+      kind ∈ seeded|version_draft|version_published|evolution_triggered|
+      evolution_published|evolution_discarded。种子行 = 每个 skill 的最早
+      版本行（含 demo 条目的入库登记）；version_published 的日期优先取把它
+      发布出去的 evolution 的 decided_at（真实发布时刻），无则回落 created_at。
+    - 租户过滤：artifacts/pdf/evolutions 按 ctx.tenant_id；versions 沿用
+      `list_versions_for_skill_visible` 的 draft 掩蔽规则。
+    """
+    try:
+        days = int(days)
+    except (TypeError, ValueError):
+        days = STATS_DEFAULT_DAYS
+    days = max(1, min(days, STATS_MAX_DAYS))
+    today = db.now().date()
+    start = today - timedelta(days=days - 1)
+    start_iso = start.isoformat()
+    # SQL 窗口放宽一天兜时区差，Python 精确归日后窗口外行自然落不进 index。
+    since_iso = (start - timedelta(days=1)).isoformat()
+    date_index = {(start + timedelta(days=i)).isoformat(): i for i in range(days)}
+
+    skill_defs = db.list_skill_defs()
+    artifact_rows = db.list_artifact_events_for_stats(
+        ctx.tenant_id, tuple(STATS_ARTIFACT_TYPE_TO_SLUG.keys()), since_iso)
+    pdf_rows = db.list_pdf_usage_events_for_stats(ctx.tenant_id, since_iso)
+    version_rows = db.list_skill_version_events_visible(ctx.tenant_id)
+    evolution_rows = db.list_skill_evolution_events_for_tenant(ctx.tenant_id)
+
+    series: dict[str, list[int]] = {}
+    artifact_counts: dict[str, int] = {}
+
+    def _bump(slug: str, date_str: Optional[str], *, is_artifact: bool) -> None:
+        idx = date_index.get(date_str) if date_str else None
+        if idx is None:
+            return
+        if slug not in series:
+            series[slug] = [0] * days
+        series[slug][idx] += 1
+        if is_artifact:
+            artifact_counts[slug] = artifact_counts.get(slug, 0) + 1
+
+    for r in artifact_rows:
+        _bump(STATS_ARTIFACT_TYPE_TO_SLUG[r["type"]], _stats_local_date(r["created_at"]), is_artifact=True)
+    for r in pdf_rows:
+        _bump(STATS_PDF_SLUG, _stats_local_date(r["created_at"]), is_artifact=False)
+
+    daily_total = [0] * days
+    for values in series.values():
+        for i, v in enumerate(values):
+            daily_total[i] += v
+
+    # ---- 构建历程事件（全量） ----
+    first_version_id: dict[int, int] = {}
+    for v in version_rows:  # 已按 (skill_def_id, id) 升序
+        first_version_id.setdefault(v["skill_def_id"], v["id"])
+
+    events: list[dict] = []
+
+    def _event(date_str: Optional[str], slug: str, kind: str, label: str) -> None:
+        if date_str is None:
+            return
+        events.append({"date": date_str, "skill_slug": slug, "kind": kind, "label": label})
+
+    versions_count: dict[str, int] = {}
+    for v in version_rows:
+        versions_count[v["slug"]] = versions_count.get(v["slug"], 0) + 1
+        if v["id"] == first_version_id[v["skill_def_id"]]:
+            _event(_stats_local_date(v["created_at"]), v["slug"], "seeded", f"v{v['version']} 种子登记")
+        elif v["status"] == "draft":
+            _event(_stats_local_date(v["created_at"]), v["slug"], "version_draft", f"v{v['version']} 候选起草")
+        else:  # published / deprecated —— 都经历过发布
+            _event(_stats_local_date(v["published_at"]) or _stats_local_date(v["created_at"]),
+                   v["slug"], "version_published", f"v{v['version']} 发布")
+
+    evolutions_count: dict[str, int] = {}
+    for e in evolution_rows:
+        evolutions_count[e["slug"]] = evolutions_count.get(e["slug"], 0) + 1
+        _event(_stats_local_date(e["created_at"]), e["slug"], "evolution_triggered", f"进化 #{e['id']} 触发")
+        if e["decision"] == "published":
+            _event(_stats_local_date(e["decided_at"]) or _stats_local_date(e["created_at"]),
+                   e["slug"], "evolution_published", f"进化 #{e['id']} 候选发布")
+        elif e["decision"] == "discarded":
+            _event(_stats_local_date(e["decided_at"]) or _stats_local_date(e["created_at"]),
+                   e["slug"], "evolution_discarded", f"进化 #{e['id']} 候选放弃")
+
+    events.sort(key=lambda ev: ev["date"])
+
+    totals = {}
+    for sd in skill_defs:
+        slug = sd["slug"]
+        totals[slug] = {
+            "events": sum(series.get(slug, ())),
+            "artifacts": artifact_counts.get(slug, 0),
+            "versions": versions_count.get(slug, 0),
+            "evolutions": evolutions_count.get(slug, 0),
+        }
+
+    return {
+        "days": days,
+        "start": start_iso,
+        "skills": [{"slug": sd["slug"], "name": sd["name"], "kind": sd["kind"], "origin": sd["origin"]}
+                    for sd in skill_defs],
+        "series": series,
+        "daily_total": daily_total,
+        "totals": totals,
+        "events": events,
+        "mapping_note": STATS_MAPPING_NOTE,
     }
 
 
