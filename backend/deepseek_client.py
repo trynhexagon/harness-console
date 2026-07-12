@@ -23,21 +23,34 @@ def _api_key() -> str:
     return key
 
 
+def has_api_key() -> bool:
+    """Cheap upfront check so callers (e.g. the Agent creation pipeline) can
+    fail fast with one clear SSE error instead of burning a 3-attempt retry
+    loop on a guaranteed-to-fail config error."""
+    return bool(os.getenv("DEEPSEEK_API_KEY", "").strip())
+
+
 async def stream_chat(
     prompt: str,
     system: str | None = None,
     *,
+    model: str | None = None,
     max_tokens: int = 3000,
     temperature: float = 0.3,
 ) -> AsyncIterator[Tuple[str, str]]:
-    """Yield (kind, text) chunks where kind is 'reasoning' or 'content'."""
+    """Yield (kind, text) chunks where kind is 'reasoning' or 'content'.
+
+    `model` defaults to the module-level MODEL (the live 三段 pipeline's
+    model) but callers — e.g. the Agent creation pipeline's planner/executor
+    roles (Doc C NFR-C1) — can pass their own configured model id.
+    """
     messages = []
     if system:
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
 
     payload = {
-        "model": MODEL,
+        "model": model or MODEL,
         "messages": messages,
         "stream": True,
         "max_tokens": max_tokens,
@@ -66,3 +79,22 @@ async def stream_chat(
                 content = delta.get("content")
                 if content:
                     yield ("content", content)
+
+
+async def chat_complete(
+    prompt: str,
+    system: str | None = None,
+    *,
+    model: str | None = None,
+    max_tokens: int = 3000,
+    temperature: float = 0.3,
+) -> str:
+    """Consume `stream_chat` fully and return just the concatenated `content`
+    (reasoning tokens dropped). For callers that need a single parseable
+    response — e.g. the Agent creation pipeline's plan/eval JSON steps —
+    rather than token-by-token UI streaming."""
+    parts: list[str] = []
+    async for kind, text in stream_chat(prompt, system, model=model, max_tokens=max_tokens, temperature=temperature):
+        if kind == "content":
+            parts.append(text)
+    return "".join(parts)

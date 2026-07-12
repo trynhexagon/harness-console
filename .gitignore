@@ -41,3 +41,6 @@ secrets.json
 __pycache__/
 *.pyc
 .venv/
+
+# M1 SQLite persistence + generated Agent/run artifacts (local data dir)
+data/

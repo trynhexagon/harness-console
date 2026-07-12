@@ -5,4 +5,9 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    volumes:
+      - ./data:/app/data
+    environment:
+      - HERMES_DATA_DIR=/app/data
+      - HERMES_FAKE_LLM=${HERMES_FAKE_LLM:-0}
     restart: unless-stopped

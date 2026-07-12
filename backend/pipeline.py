@@ -16,7 +16,15 @@ STAGES = [
     {
         "key": "prd",
         "title": "PRD 编写",
-        "system": "你是一位资深产品经理,写精简可执行的 PRD。用中文。",
+        # M1 (Doc C §D): 固定章节骨架,让落盘文档跨 run 结构一致、可被后续
+        # (PDF/绘图) 阶段稳定解析。只升级 system,不动 prompt / 其余 stage
+        # (Doc B 原则 1 / NFR-1 — 不重写核心循环)。
+        "system": (
+            "你是一位资深产品经理,写精简可执行的 PRD。用中文。"
+            "严格按以下 Markdown 二级标题输出,标题文字与顺序不变:"
+            "## 背景 / ## 目标用户 / ## 痛点 / ## 功能需求列表(每条须带验收标准) / "
+            "## 非功能需求 / ## 里程碑。"
+        ),
         "prompt": (
             "基于上面的需求分析,写一份精简 PRD:功能列表(带验收标准)、"
             "关键用户流程、非功能要求、里程碑。只写 P0 范围,别铺开。\n\n{context}"
@@ -32,3 +40,57 @@ STAGES = [
         ),
     },
 ]
+
+
+# §E Fake 模式: HERMES_FAKE_LLM=1 时 live pipeline 吐 3 段固定示例 markdown
+# 代替真实 DeepSeek 调用（验证 / 省配额用）；SSE 事件序列与真实模式完全一致
+# （app.py 里同样发 stage_start/content/stage_done，只是 content 来自这里而
+#不是 stream_chat）。
+FAKE_STAGE_ANSWERS: dict[str, str] = {
+    "req": (
+        "目标用户：中小型 SaaS 团队的产品经理与运营负责人。\n"
+        "核心痛点：需求散落在聊天记录与文档里，缺少结构化沉淀，反复口头对齐耗时。\n"
+        "关键功能（P0）：一句话输入 → 自动生成结构化需求分析；P1：历史需求检索与去重。\n"
+        "成功指标：单次需求分析产出时间从 30 分钟降到 2 分钟以内。\n"
+        "主要风险：模型对模糊输入的过度脑补，需要人工复核环节兜底。"
+    ),
+    "prd": (
+        "## 背景\n一句话产品想法当前只能靠人工反复追问才能落成可执行需求。\n\n"
+        "## 目标用户\n中小型 SaaS 团队的产品经理。\n\n"
+        "## 痛点\n结构化需求产出慢，跨会话不可追溯。\n\n"
+        "## 功能需求列表(每条须带验收标准)\n"
+        "1. 一句话输入生成需求分析（验收：3 秒内首字返回，输出含目标用户/痛点/功能/指标/风险 5 项）\n"
+        "2. 需求分析可落盘为版本化 Markdown（验收：同一想法重跑不覆盖历史版本）\n\n"
+        "## 非功能需求\n首 token 延迟不劣于现状；落盘操作不阻塞流式渲染。\n\n"
+        "## 里程碑\nM1：持久层 + 落盘可下载。"
+    ),
+    "proto": (
+        "主要页面：Live Pipeline 单页，顶部输入框 + 运行按钮。\n"
+        "核心组件：三段卡片（需求分析 / PRD / 原型描述），每张卡片含状态标签与正文区。\n"
+        "关键交互流：输入想法 → 点击运行 → 三段依次流式展开 → 完成后可在卡片外下载生成的文档。"
+    ),
+}
+
+
+def build_document(*, run_id: int, idea: str, version: int, created: str, stage_answers: dict[str, str]) -> str:
+    """Assemble the M1 落盘 markdown (Doc C §D): frontmatter + 三节, one per
+    STAGES key. `stage_answers` maps STAGES[i]['key'] -> that stage's full
+    streamed answer text."""
+    lines = [
+        "---",
+        f"run_id: {run_id}",
+        f"idea: {idea}",
+        f"version: {version}",
+        f"created: {created}",
+        "---",
+        "",
+        "## 需求分析",
+        stage_answers.get("req", ""),
+        "",
+        "## PRD",
+        stage_answers.get("prd", ""),
+        "",
+        "## 原型描述",
+        stage_answers.get("proto", ""),
+    ]
+    return "\n".join(lines)
