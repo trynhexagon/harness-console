@@ -120,97 +120,105 @@ window.SKILLS_BY_AGENT = {
 };
 
 // 项目列表 — 控制台承载的并发工作流
-window.PROJECTS = [
-  {
-    id: 2891, name: '反馈管理系统', workspace: 'fenghuang-tech',
-    stage: 'proto', stageProgress: 0.6, status: 'running',
-    progress: 78, owner: { name: '陈立', initial: 'L', color: 'oklch(0.62 0.14 55)' },
-    updated: '2 分钟前', duration: '4m12s',
-    storyCount: 27, skillCalls: 142, priority: 'P1',
-    desc: '客服 + 产品双角色，看板式工单流转',
-  },
-  {
-    id: 2890, name: '优惠券中台 v2', workspace: 'fenghuang-tech',
-    stage: 'done', stageProgress: 1, status: 'done',
-    progress: 100, owner: { name: '王雨', initial: 'Y', color: 'oklch(0.55 0.13 240)' },
-    updated: '38 分钟前', duration: '6m48s',
-    storyCount: 41, skillCalls: 218, priority: 'P0',
-    desc: '模板配置 + 发放策略 + 防薅风控',
-  },
-  {
-    id: 2889, name: '客服工作台改版', workspace: 'fenghuang-tech',
-    stage: 'prd', stageProgress: 0.3, status: 'paused',
-    progress: 42, owner: { name: '李煜', initial: 'L', color: 'oklch(0.58 0.11 160)' },
-    updated: '2 小时前', duration: '—',
-    storyCount: 18, skillCalls: 67, priority: 'P2',
-    desc: '快捷指令 + 多渠道收件箱',
-  },
-  {
-    id: 2888, name: '业务数据看板', workspace: 'fenghuang-tech',
-    stage: 'done', stageProgress: 1, status: 'done',
-    progress: 100, owner: { name: '张然', initial: 'R', color: 'oklch(0.55 0.18 25)' },
-    updated: '昨天', duration: '3m52s',
-    storyCount: 22, skillCalls: 121, priority: 'P1',
-    desc: '多租户、可拖拽组件、定时邮件',
-  },
-  {
-    id: 2887, name: '会员等级体系', workspace: 'fenghuang-tech',
-    stage: 'req', stageProgress: 0.4, status: 'running',
-    progress: 18, owner: { name: '陈立', initial: 'L', color: 'oklch(0.62 0.14 55)' },
-    updated: '5 分钟前', duration: '0m44s',
-    storyCount: 6, skillCalls: 14, priority: 'P1',
-    desc: '积分体系 + 权益矩阵 + 升级路径',
-  },
-  {
-    id: 2886, name: '订单履约追踪', workspace: 'fenghuang-tech',
-    stage: 'proto', stageProgress: 0.2, status: 'queued',
-    progress: 65, owner: { name: '王雨', initial: 'Y', color: 'oklch(0.55 0.13 240)' },
-    updated: '3 小时前', duration: '—',
-    storyCount: 31, skillCalls: 89, priority: 'P2',
-    desc: '全链路状态机 + 异常告警',
-  },
-  {
-    id: 2885, name: 'AB 实验平台 v3', workspace: 'fenghuang-tech',
-    stage: 'done', stageProgress: 1, status: 'done',
-    progress: 100, owner: { name: '李煜', initial: 'L', color: 'oklch(0.58 0.11 160)' },
-    updated: '昨天', duration: '5m22s',
-    storyCount: 35, skillCalls: 174, priority: 'P0',
-    desc: '分流引擎 + 显著性自动判定',
-  },
-  {
-    id: 2884, name: '推送中心重构', workspace: 'fenghuang-tech',
-    stage: 'prd', stageProgress: 0.7, status: 'failed',
-    progress: 56, owner: { name: '张然', initial: 'R', color: 'oklch(0.55 0.18 25)' },
-    updated: '2 天前', duration: '2m08s',
-    storyCount: 14, skillCalls: 38, priority: 'P2',
-    desc: 'PRD Agent 调用超时，需复跑',
-  },
-  {
-    id: 2883, name: '搜索召回优化', workspace: 'fenghuang-tech',
-    stage: 'done', stageProgress: 1, status: 'done',
-    progress: 100, owner: { name: '陈立', initial: 'L', color: 'oklch(0.62 0.14 55)' },
-    updated: '3 天前', duration: '7m13s',
-    storyCount: 19, skillCalls: 152, priority: 'P1',
-    desc: '词向量 + 多路融合 + 兜底策略',
-  },
-  {
-    id: 2882, name: '个性化推荐 v4', workspace: 'fenghuang-tech',
-    stage: 'done', stageProgress: 1, status: 'done',
-    progress: 100, owner: { name: '王雨', initial: 'Y', color: 'oklch(0.55 0.13 240)' },
-    updated: '4 天前', duration: '8m41s',
-    storyCount: 48, skillCalls: 256, priority: 'P0',
-    desc: '冷启动 + 多样性约束 + 实时反馈',
-  },
-];
-
-window.PROJECT_KPIS = [
-  { label: '进行中', value: 2, sub: '+1 vs 昨天', tone: 'accent' },
-  { label: '排队 / 暂停', value: 2, sub: '需关注', tone: 'muted' },
-  { label: '本周完成', value: 5, sub: '准时 100%', tone: 'green' },
-  { label: '平均 Pipeline 时长', value: '5m 21s', sub: '↓ 12% vs 上周', tone: 'green' },
-  { label: '累计 Skill 调用', value: '12,847', sub: '+218 今日', tone: 'ink' },
-  { label: 'L3 长期记忆', value: '9.4k', sub: '条沉淀模式', tone: 'ink' },
-];
+//
+// SUPERSEDED (M3, FR-A6): Projects view now reads real data from GET /api/projects
+// + GET /api/dashboard (fetched once in app.jsx, see refreshProjects/refreshDashboard),
+// not this static array. Grep-confirmed zero remaining consumers of window.PROJECTS /
+// window.PROJECT_KPIS after that switch (projects-view.jsx was the only reader of
+// PROJECT_KPIS; app.jsx was the only reader of PROJECTS) — commented out rather than
+// deleted so the original mock shape stays available for reference/rollback.
+//
+// window.PROJECTS = [
+//   {
+//     id: 2891, name: '反馈管理系统', workspace: 'fenghuang-tech',
+//     stage: 'proto', stageProgress: 0.6, status: 'running',
+//     progress: 78, owner: { name: '陈立', initial: 'L', color: 'oklch(0.62 0.14 55)' },
+//     updated: '2 分钟前', duration: '4m12s',
+//     storyCount: 27, skillCalls: 142, priority: 'P1',
+//     desc: '客服 + 产品双角色，看板式工单流转',
+//   },
+//   {
+//     id: 2890, name: '优惠券中台 v2', workspace: 'fenghuang-tech',
+//     stage: 'done', stageProgress: 1, status: 'done',
+//     progress: 100, owner: { name: '王雨', initial: 'Y', color: 'oklch(0.55 0.13 240)' },
+//     updated: '38 分钟前', duration: '6m48s',
+//     storyCount: 41, skillCalls: 218, priority: 'P0',
+//     desc: '模板配置 + 发放策略 + 防薅风控',
+//   },
+//   {
+//     id: 2889, name: '客服工作台改版', workspace: 'fenghuang-tech',
+//     stage: 'prd', stageProgress: 0.3, status: 'paused',
+//     progress: 42, owner: { name: '李煜', initial: 'L', color: 'oklch(0.58 0.11 160)' },
+//     updated: '2 小时前', duration: '—',
+//     storyCount: 18, skillCalls: 67, priority: 'P2',
+//     desc: '快捷指令 + 多渠道收件箱',
+//   },
+//   {
+//     id: 2888, name: '业务数据看板', workspace: 'fenghuang-tech',
+//     stage: 'done', stageProgress: 1, status: 'done',
+//     progress: 100, owner: { name: '张然', initial: 'R', color: 'oklch(0.55 0.18 25)' },
+//     updated: '昨天', duration: '3m52s',
+//     storyCount: 22, skillCalls: 121, priority: 'P1',
+//     desc: '多租户、可拖拽组件、定时邮件',
+//   },
+//   {
+//     id: 2887, name: '会员等级体系', workspace: 'fenghuang-tech',
+//     stage: 'req', stageProgress: 0.4, status: 'running',
+//     progress: 18, owner: { name: '陈立', initial: 'L', color: 'oklch(0.62 0.14 55)' },
+//     updated: '5 分钟前', duration: '0m44s',
+//     storyCount: 6, skillCalls: 14, priority: 'P1',
+//     desc: '积分体系 + 权益矩阵 + 升级路径',
+//   },
+//   {
+//     id: 2886, name: '订单履约追踪', workspace: 'fenghuang-tech',
+//     stage: 'proto', stageProgress: 0.2, status: 'queued',
+//     progress: 65, owner: { name: '王雨', initial: 'Y', color: 'oklch(0.55 0.13 240)' },
+//     updated: '3 小时前', duration: '—',
+//     storyCount: 31, skillCalls: 89, priority: 'P2',
+//     desc: '全链路状态机 + 异常告警',
+//   },
+//   {
+//     id: 2885, name: 'AB 实验平台 v3', workspace: 'fenghuang-tech',
+//     stage: 'done', stageProgress: 1, status: 'done',
+//     progress: 100, owner: { name: '李煜', initial: 'L', color: 'oklch(0.58 0.11 160)' },
+//     updated: '昨天', duration: '5m22s',
+//     storyCount: 35, skillCalls: 174, priority: 'P0',
+//     desc: '分流引擎 + 显著性自动判定',
+//   },
+//   {
+//     id: 2884, name: '推送中心重构', workspace: 'fenghuang-tech',
+//     stage: 'prd', stageProgress: 0.7, status: 'failed',
+//     progress: 56, owner: { name: '张然', initial: 'R', color: 'oklch(0.55 0.18 25)' },
+//     updated: '2 天前', duration: '2m08s',
+//     storyCount: 14, skillCalls: 38, priority: 'P2',
+//     desc: 'PRD Agent 调用超时，需复跑',
+//   },
+//   {
+//     id: 2883, name: '搜索召回优化', workspace: 'fenghuang-tech',
+//     stage: 'done', stageProgress: 1, status: 'done',
+//     progress: 100, owner: { name: '陈立', initial: 'L', color: 'oklch(0.62 0.14 55)' },
+//     updated: '3 天前', duration: '7m13s',
+//     storyCount: 19, skillCalls: 152, priority: 'P1',
+//     desc: '词向量 + 多路融合 + 兜底策略',
+//   },
+//   {
+//     id: 2882, name: '个性化推荐 v4', workspace: 'fenghuang-tech',
+//     stage: 'done', stageProgress: 1, status: 'done',
+//     progress: 100, owner: { name: '王雨', initial: 'Y', color: 'oklch(0.55 0.13 240)' },
+//     updated: '4 天前', duration: '8m41s',
+//     storyCount: 48, skillCalls: 256, priority: 'P0',
+//     desc: '冷启动 + 多样性约束 + 实时反馈',
+//   },
+// ];
+//
+// window.PROJECT_KPIS = [
+//   { label: '进行中', value: 2, sub: '+1 vs 昨天', tone: 'accent' },
+//   { label: '排队 / 暂停', value: 2, sub: '需关注', tone: 'muted' },
+//   { label: '本周完成', value: 5, sub: '准时 100%', tone: 'green' },
+//   { label: '平均 Pipeline 时长', value: '5m 21s', sub: '↓ 12% vs 上周', tone: 'green' },
+//   { label: '累计 Skill 调用', value: '12,847', sub: '+218 今日', tone: 'ink' },
+//   { label: 'L3 长期记忆', value: '9.4k', sub: '条沉淀模式', tone: 'ink' },
+// ];
 
 // 演示对话脚本
 window.DEMO_SCRIPT = {

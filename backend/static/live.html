@@ -3,39 +3,62 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<script>
+  // Anti-flash: set data-theme before first paint (localStorage → prefers-color-scheme → light).
+  (function () {
+    try {
+      var t = localStorage.getItem('hermes_theme') || (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', t);
+    } catch (e) {}
+  })();
+</script>
 <title>Hermes Console — Live Pipeline (DeepSeek v4 pro)</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111'/%3E%3Ctext x='16' y='23' font-size='19' font-family='monospace' font-weight='bold' fill='%23fff' text-anchor='middle'%3EH%3C/text%3E%3C/svg%3E" />
 <style>
-  :root { --ink:#1a1a1a; --sub:#555; --line:#e2e2e2; --card:#f7f7f7; --green:#1f5c3d; --bg:#fbfbfa; }
+  :root {
+    --ink:#1a1a1a; --sub:#555; --think:#999; --line:#e2e2e2; --card:#f7f7f7; --bg:#fbfbfa; --panel:#fff;
+    --green:#1f5c3d; --green-fill:#1f5c3d; --green-tint:#f2f8f5; --red:#c0392b;
+    --invert-bg:#111; --invert-ink:#fff;
+  }
+  [data-theme="dark"] {
+    --ink:#eef0ee; --sub:#97a0a6; --think:#999; --line:#2e343a; --card:#1a1e22; --bg:#14171a; --panel:#21262b;
+    --green:#34c88f; --green-fill:#1a8256; --green-tint:#152a22; --red:#ff6b5b;
+    --invert-bg:#eef0ee; --invert-ink:#14171a;
+  }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--ink);
-         font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+         font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+         transition:background .15s, color .15s; }
   header { display:flex; align-items:center; gap:12px; padding:16px 28px; border-bottom:1px solid var(--line); }
-  .logo { width:26px; height:26px; border-radius:6px; background:#111; color:#fff; font-weight:700;
+  .logo { width:26px; height:26px; border-radius:6px; background:var(--invert-bg); color:var(--invert-ink); font-weight:700;
           font-family:monospace; display:grid; place-items:center; }
   .brand { font-weight:700; letter-spacing:.5px; } .brand small { color:var(--sub); font-weight:400; }
   .badge { margin-left:auto; font-size:12px; color:var(--sub); border:1px solid var(--line);
-           border-radius:20px; padding:4px 12px; background:#fff; }
+           border-radius:20px; padding:4px 12px; background:var(--panel); }
   .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:#bbb; margin-right:6px; }
-  .dot.ok { background:var(--green); } .dot.err { background:#c0392b; }
+  .dot.ok { background:var(--green); } .dot.err { background:var(--red); }
+  .theme-toggle { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:20px;
+                  width:32px; height:32px; padding:0; font-size:14px; display:inline-flex; align-items:center;
+                  justify-content:center; cursor:pointer; }
+  .theme-toggle:hover { border-color:var(--green); }
   main { max-width:900px; margin:0 auto; padding:32px 28px 80px; }
   h1 { font-size:26px; margin:0 0 6px; } .lede { color:var(--sub); margin:0 0 24px; line-height:1.6; }
   .row { display:flex; gap:10px; }
   textarea { flex:1; border:1px solid var(--line); border-radius:10px; padding:12px 14px; font:inherit;
-             resize:vertical; min-height:52px; background:#fff; }
-  button { background:#111; color:#fff; border:0; border-radius:10px; padding:0 22px; font:inherit;
+             resize:vertical; min-height:52px; background:var(--panel); color:var(--ink); }
+  button { background:var(--invert-bg); color:var(--invert-ink); border:0; border-radius:10px; padding:0 22px; font:inherit;
            font-weight:600; cursor:pointer; white-space:nowrap; }
   button:disabled { opacity:.5; cursor:default; }
   .hint { color:var(--sub); font-size:13px; margin:10px 2px 0; }
   .stage { border:1px solid var(--line); border-radius:12px; background:var(--card); margin-top:20px; overflow:hidden;
            opacity:.5; transition:opacity .2s; }
   .stage.active, .stage.done { opacity:1; }
-  .stage h2 { font-size:15px; margin:0; padding:12px 16px; border-bottom:1px solid var(--line); background:#fff;
+  .stage h2 { font-size:15px; margin:0; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--panel);
               display:flex; align-items:center; gap:8px; }
   .tag { font-size:11px; color:var(--sub); border:1px solid var(--line); border-radius:5px; padding:1px 7px; }
   .stage.active .tag { color:var(--green); border-color:var(--green); }
-  .stage.done .tag { color:#fff; background:var(--green); border-color:var(--green); }
-  .think { color:#999; font-size:12.5px; line-height:1.6; padding:8px 16px; border-bottom:1px dashed var(--line);
+  .stage.done .tag { color:#fff; background:var(--green-fill); border-color:var(--green-fill); }
+  .think { color:var(--think); font-size:12.5px; line-height:1.6; padding:8px 16px; border-bottom:1px dashed var(--line);
            white-space:pre-wrap; max-height:120px; overflow:auto; display:none; }
   .think.show { display:block; }
   .answer { padding:14px 16px; white-space:pre-wrap; line-height:1.75; font-size:14.5px; min-height:20px; }
@@ -51,44 +74,81 @@
   @media (max-width:760px) { .hz-top-grid { grid-template-columns:1fr; } }
   .hz-main-col { display:flex; flex-direction:column; }
   .hz-agent-card { border:1px solid var(--green); border-radius:12px; background:var(--card); padding:16px 18px; display:flex; flex-direction:column; gap:9px; }
-  .hz-agent-badge { align-self:flex-start; font-size:10.5px; font-weight:700; letter-spacing:.04em; color:var(--green); background:#fff; border:1px solid var(--green); padding:2px 8px; border-radius:10px; }
+  .hz-agent-badge { align-self:flex-start; font-size:10.5px; font-weight:700; letter-spacing:.04em; color:var(--green); background:var(--panel); border:1px solid var(--green); padding:2px 8px; border-radius:10px; }
   .hz-agent-title { font-size:15.5px; font-weight:700; }
   .hz-agent-desc { font-size:12px; color:var(--sub); line-height:1.6; margin:0; }
-  .hz-agent-card textarea { background:#fff; border:1px solid var(--line); border-radius:8px; padding:9px 11px; font:inherit; font-size:12.5px; resize:none; }
+  .hz-agent-card textarea { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:9px 11px; font:inherit; font-size:12.5px; resize:none; color:var(--ink); }
   .hz-agent-foot { display:flex; align-items:center; gap:8px; }
   .hz-agent-hint { font-size:11px; color:var(--sub); }
-  .hz-agent-foot button { background:var(--green); padding:0 14px; height:32px; font-size:12.5px; border-radius:8px; margin-left:auto; }
+  .hz-agent-foot button { background:var(--green-fill); color:#fff; padding:0 14px; height:32px; font-size:12.5px; border-radius:8px; margin-left:auto; }
 
-  /* ── Persisted-artifact banner ────────────────────────────────────── */
-  .persisted-banner { display:none; margin-top:16px; border:1px solid var(--green); border-radius:10px; background:#f2f8f5; padding:12px 16px; align-items:center; gap:12px; font-size:13px; }
+  /* ── Persisted-artifact banner (M2/M3: export/draw/project actions) ── */
+  .persisted-banner { display:none; margin-top:16px; border:1px solid var(--green); border-radius:10px; background:var(--green-tint); padding:12px 16px; align-items:center; gap:12px; font-size:13px; flex-wrap:wrap; }
   .persisted-banner.show { display:flex; }
   .persisted-banner b { color:var(--green); }
-  .persisted-banner a { margin-left:auto; background:var(--green); color:#fff; padding:6px 14px; border-radius:8px; text-decoration:none; font-weight:600; font-size:12.5px; }
+  .persisted-actions { margin-left:auto; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .persisted-actions a, .persisted-actions button { background:var(--green-fill); color:#fff; padding:6px 14px; border-radius:8px; text-decoration:none; font-weight:600; font-size:12.5px; border:0; font-family:inherit; cursor:pointer; white-space:nowrap; }
+  .persisted-actions a { display:inline-block; }
+  .persisted-actions button.secondary, .persisted-actions a.secondary { background:var(--panel); color:var(--green); border:1px solid var(--green); }
+  .persisted-actions button:disabled { opacity:.6; cursor:default; }
+
+  /* ── Architecture-diagram generation box (M2, FR-A4) ─────────────── */
+  .arch-box { display:none; margin-top:12px; border:1px solid var(--line); border-radius:10px; background:var(--panel); padding:12px 16px; font-size:12.5px; }
+  .arch-box.show { display:block; }
+  .arch-status { max-height:160px; overflow:auto; }
+  .arch-status-line { color:var(--sub); padding:2px 0; font-family:monospace; font-size:11.5px; white-space:pre-wrap; }
+  .arch-status-line.ok { color:var(--green); }
+  .arch-status-line.err { color:var(--red); }
+  .arch-result { margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); }
+  /* deliberate literal white (not themed): arch-diagram SVGs are rendered server-side
+     assuming a white canvas; the API contract has no dark-theme render variant, so we
+     keep a fixed white backing plate rather than let dark-colored diagram strokes/text
+     disappear against a dark panel. */
+  .arch-result img { max-width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; display:block; }
+  .arch-result-actions { margin-top:8px; display:flex; gap:8px; }
+  .arch-result-actions a { border:1px solid var(--line); border-radius:8px; padding:5px 12px; font-size:12px; text-decoration:none; color:var(--ink); }
 
   /* ── Runs history (collapsible) ───────────────────────────────────── */
   .runs-section { margin-top:28px; border:1px solid var(--line); border-radius:12px; background:var(--card); overflow:hidden; }
-  .runs-section summary { cursor:pointer; padding:12px 16px; font-weight:700; font-size:13.5px; list-style:none; display:flex; align-items:center; gap:8px; }
+  .runs-section summary { cursor:pointer; padding:12px 16px; font-weight:700; font-size:13.5px; list-style:none; display:flex; align-items:center; gap:8px; color:var(--ink); }
   .runs-section summary::-webkit-details-marker { display:none; }
   .runs-section summary::before { content:"▸"; color:var(--sub); display:inline-block; transition:transform .15s; }
   .runs-section[open] summary::before { transform:rotate(90deg); }
   .runs-count { font-weight:400; color:var(--sub); font-size:12px; }
-  .runs-list { border-top:1px solid var(--line); background:#fff; }
+  .runs-list { border-top:1px solid var(--line); background:var(--panel); }
   .run-row { display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--line); font-size:12.5px; }
   .run-row:last-child { border-bottom:0; }
   .run-row .t { color:var(--sub); font-family:monospace; font-size:11px; flex:none; width:112px; }
   .run-row .idea { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .run-row .st { flex:none; font-size:11px; color:var(--sub); }
-  .run-row .act { flex:none; display:flex; gap:6px; }
+  .run-row .act { flex:none; display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; max-width:220px; }
   .run-row .act button, .run-row .act a { background:transparent; color:var(--ink); border:1px solid var(--line); padding:3px 9px; border-radius:6px; font-size:11px; text-decoration:none; cursor:pointer; font-family:inherit; }
   .runs-empty { padding:20px 16px; color:var(--sub); font-size:12.5px; text-align:center; }
 
   /* ── Run artifact viewer (lightweight modal) ──────────────────────── */
   .run-modal-overlay { position:fixed; inset:0; background:rgba(20,20,20,.4); display:flex; align-items:center; justify-content:center; z-index:50; padding:24px; }
-  .run-modal { width:640px; max-width:100%; max-height:80vh; background:#fff; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 20px 50px rgba(0,0,0,.3); }
-  .run-modal-head { display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--card); font-weight:700; font-size:13px; }
-  .run-modal-dl { background:var(--green); color:#fff; padding:5px 12px; border-radius:7px; font-size:11.5px; text-decoration:none; font-weight:600; }
+  .run-modal { width:680px; max-width:100%; max-height:80vh; background:var(--panel); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 20px 50px rgba(0,0,0,.3); }
+  .run-modal-head { display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--card); font-weight:700; font-size:13px; color:var(--ink); }
+  .run-modal-dl { background:var(--green-fill); color:#fff; padding:5px 12px; border-radius:7px; font-size:11.5px; text-decoration:none; font-weight:600; }
   .run-modal-close { background:transparent; border:1px solid var(--line); color:var(--sub); width:26px; height:26px; padding:0; border-radius:7px; }
-  .run-modal-body { margin:0; padding:16px; overflow:auto; white-space:pre-wrap; word-break:break-word; font-size:12.5px; line-height:1.7; }
+  .run-modal-body { margin:0; padding:16px; overflow:auto; word-break:break-word; font-size:12.5px; line-height:1.7; color:var(--ink); }
+
+  /* ── Lightweight markdown rendering inside the run modal (M3: mermaid) ── */
+  .run-modal-body .md-h1 { font-size:17px; font-weight:700; margin:14px 0 8px; color:var(--ink); }
+  .run-modal-body .md-h1:first-child, .run-modal-body .md-h2:first-child, .run-modal-body .md-h3:first-child { margin-top:0; }
+  .run-modal-body .md-h2 { font-size:15px; font-weight:700; margin:12px 0 6px; color:var(--ink); }
+  .run-modal-body .md-h3 { font-size:13.5px; font-weight:700; margin:10px 0 5px; color:var(--ink); }
+  .run-modal-body .md-p { white-space:pre-wrap; word-break:break-word; margin:4px 0; }
+  .run-modal-body .md-list { margin:4px 0 8px 20px; padding:0; }
+  .run-modal-body .md-list li { margin:2px 0; }
+  .run-modal-body .md-code { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; overflow:auto; font-family:monospace; font-size:12px; white-space:pre; margin:8px 0; color:var(--ink); }
+  /* mermaid re-renders with a matching light/dark mermaid theme (see applyMermaidTheme());
+     the panel backing plate always matches, so diagram strokes never land on a mismatched
+     background (light-on-light or dark-on-dark). */
+  .run-modal-body .md-mermaid { margin:12px 0; text-align:center; overflow:auto; background:var(--panel); border-radius:8px; padding:10px 6px; }
+  .run-modal-body .md-mermaid svg { max-width:100%; height:auto; }
+  .run-modal-body .md-mermaid.md-mermaid-fallback { text-align:left; background:transparent; padding:0; }
+  .run-modal-body .md-rule { border:0; border-top:1px solid var(--line); margin:12px 0; }
 </style>
 </head>
 <body>
@@ -100,6 +160,7 @@
     <a class="pn" href="/console/">控制台</a>
   </nav>
   <div class="badge"><span class="dot" id="dot"></span><span id="status">连接后端…</span></div>
+  <button id="themeToggle" class="theme-toggle" title="切换深色/浅色" aria-label="切换深色/浅色">🌙</button>
 </header>
 <main>
   <h1>把一句话产品想法，跑成一条真实产研流水线</h1>
@@ -130,6 +191,7 @@
   <div id="stages"></div>
 
   <div id="persisted" class="persisted-banner"></div>
+  <div id="archBox" class="arch-box"></div>
 
   <details class="runs-section" id="runsSection">
     <summary>历史 RUNS <span id="runsCount" class="runs-count"></span></summary>
@@ -146,14 +208,43 @@
       <a id="runModalDownload" class="run-modal-dl" href="#" download>下载</a>
       <button id="runModalClose" class="run-modal-close">✕</button>
     </div>
-    <pre id="runModalBody" class="run-modal-body"></pre>
+    <div id="runModalBody" class="run-modal-body"></div>
   </div>
 </div>
 
+<script src="vendor/mermaid.min.js"></script>
 <script>
 const STAGES = [{key:"req",title:"需求分析"},{key:"prd",title:"PRD 编写"},{key:"proto",title:"原型描述"}];
 const el = (id) => document.getElementById(id);
 const cards = {};
+let currentRunId = null; // populated from the "persisted" SSE event; drives 生成架构图/转为项目
+
+// ── Theme (T5): localStorage 'hermes_theme' shared with /console/, anti-flash script
+// in <head> already set the initial data-theme before first paint. ─────────────────
+function currentTheme() { return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light"; }
+function applyMermaidTheme() {
+  if (!window.mermaid) return;
+  try {
+    // suppressErrorRendering: without it, mermaid.render() on invalid syntax doesn't
+    // just reject the promise — it ALSO self-injects its own "bomb" error graphic
+    // into a detached/body-level DOM node as a side effect (found via manual testing:
+    // the error graphic appeared *outside* our modal, near <body>'s end, even though
+    // our code never touched it). That graphic is exactly the "blank/error block" Doc
+    // B's AC forbids. Suppressing it makes render() reject cleanly so our own
+    // showMermaidFallback() (a plain code block) is the only thing the user ever sees.
+    window.mermaid.initialize({ startOnLoad: false, securityLevel: "loose", suppressErrorRendering: true, theme: currentTheme() === "dark" ? "dark" : "default" });
+  } catch (e) { /* mermaid optional — degrade gracefully at render time */ }
+}
+function setTheme(t) {
+  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.setItem("hermes_theme", t); } catch (e) {}
+  const btn = el("themeToggle");
+  if (btn) { btn.textContent = t === "dark" ? "☀️" : "🌙"; }
+  applyMermaidTheme(); // re-initializes mermaid's config for any *future* .render() calls;
+                        // an already-open modal's diagrams don't retroactively recolor —
+                        // acceptable for this prototype (closing/reopening re-renders themed).
+}
+function toggleTheme() { setTheme(currentTheme() === "dark" ? "light" : "dark"); }
 
 function buildCards() {
   const box = el("stages"); box.innerHTML = "";
@@ -179,6 +270,8 @@ async function run() {
   if (!idea) { el("idea").focus(); return; }
   buildCards();
   el("persisted").className = "persisted-banner"; // hide any banner from a previous run
+  el("archBox").className = "arch-box"; el("archBox").innerHTML = ""; // hide any arch-diagram result from a previous run
+  currentRunId = null;
   el("run").disabled = true; el("run").textContent = "运行中…";
   try {
     const resp = await fetch("/api/pipeline/run", {
@@ -215,7 +308,9 @@ function handle(ev) {
   // any other/unknown event type is silently ignored (forward-compatible)
 }
 
+// ── Persisted-artifact banner: MD 下载 + 打印/PDF + 生成架构图 + 转为项目 ──
 function showPersisted(ev) {
+  currentRunId = ev.run_id != null ? ev.run_id : currentRunId;
   const box = el("persisted");
   const version = ev.version != null ? "v" + ev.version : "";
   const artifactId = ev.artifact_id;
@@ -224,12 +319,142 @@ function showPersisted(ev) {
   const label = document.createElement("span");
   label.innerHTML = "需求文档已落盘 <b>" + escapeHtml(version) + "</b>";
   box.appendChild(label);
+
+  const actions = document.createElement("div");
+  actions.className = "persisted-actions";
+
   if (artifactId != null) {
     const dl = document.createElement("a");
     dl.textContent = "下载 MD";
     dl.href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/download";
     dl.setAttribute("download", "");
-    box.appendChild(dl);
+    actions.appendChild(dl);
+
+    const printA = document.createElement("a");
+    printA.className = "secondary";
+    printA.textContent = "打印/PDF 视图";
+    printA.href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/print";
+    printA.target = "_blank"; printA.rel = "noopener";
+    actions.appendChild(printA);
+
+    const pdfA = document.createElement("a");
+    pdfA.className = "secondary";
+    pdfA.textContent = "导出 PDF";
+    pdfA.href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/pdf";
+    pdfA.target = "_blank"; pdfA.rel = "noopener";
+    actions.appendChild(pdfA);
+  }
+
+  const archBtn = document.createElement("button");
+  archBtn.textContent = "生成架构图";
+  archBtn.addEventListener("click", () => generateArchDiagram(currentRunId, archBtn));
+  actions.appendChild(archBtn);
+
+  const projBtn = document.createElement("button");
+  projBtn.className = "secondary";
+  projBtn.textContent = "转为项目";
+  projBtn.addEventListener("click", () => convertToProject(currentRunId, projBtn));
+  actions.appendChild(projBtn);
+
+  box.appendChild(actions);
+}
+
+// ── 生成架构图 (M2, FR-A4): SSE → status/attempt/check_report/done/error ──
+async function generateArchDiagram(runId, triggerBtn) {
+  if (runId == null) { alert("缺少 run_id，无法生成架构图"); return; }
+  const box = el("archBox");
+  box.className = "arch-box show";
+  box.innerHTML = "";
+  const statusWrap = document.createElement("div");
+  statusWrap.className = "arch-status";
+  box.appendChild(statusWrap);
+  if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "生成中…"; }
+
+  function addLine(text, cls) {
+    const d = document.createElement("div");
+    d.className = "arch-status-line" + (cls ? " " + cls : "");
+    d.textContent = text;
+    statusWrap.appendChild(d);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  try {
+    const resp = await fetch("/api/runs/" + encodeURIComponent(runId) + "/arch-diagram", { method: "POST" });
+    if (!resp.ok || !resp.body) throw new Error("HTTP " + resp.status);
+    const reader = resp.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    while (true) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
+        if (!line.startsWith("data:")) continue;
+        let ev; try { ev = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+        if (ev.type === "status") addLine(ev.text || "");
+        else if (ev.type === "attempt") addLine("第 " + ev.n + " 次尝试…");
+        else if (ev.type === "check_report") {
+          const failures = Array.isArray(ev.failures) ? ev.failures : [];
+          addLine((ev.passed ? "✓ " : "· ") + "确定性检查 " + (ev.passed ? "全部通过" : (failures.length + " 项未通过，重试中")), ev.passed ? "ok" : "");
+          failures.forEach((f) => addLine("  · " + (typeof f === "string" ? f : JSON.stringify(f))));
+        } else if (ev.type === "done") {
+          addLine("✓ 架构图已生成：" + (ev.filename || ""), "ok");
+          renderArchResult(box, ev);
+        } else if (ev.type === "error") {
+          addLine("✗ 生成失败：" + (ev.message || "未知错误"), "err");
+        }
+        // any other/unknown event type is silently ignored (forward-compatible)
+      }
+    }
+  } catch (e) {
+    addLine("✗ 连接失败：" + e.message, "err");
+  } finally {
+    if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = "生成架构图"; }
+  }
+}
+
+function renderArchResult(box, ev) {
+  const wrap = document.createElement("div");
+  wrap.className = "arch-result";
+  if (ev.svg_artifact_id != null) {
+    const img = document.createElement("img");
+    img.src = "/api/artifacts/" + encodeURIComponent(ev.svg_artifact_id);
+    img.alt = ev.filename || "架构图";
+    wrap.appendChild(img);
+  }
+  const actions = document.createElement("div");
+  actions.className = "arch-result-actions";
+  if (ev.png_artifact_id != null) {
+    const dl = document.createElement("a");
+    dl.textContent = "下载 PNG";
+    dl.href = "/api/artifacts/" + encodeURIComponent(ev.png_artifact_id) + "/download";
+    dl.setAttribute("download", "");
+    actions.appendChild(dl);
+  }
+  wrap.appendChild(actions);
+  box.appendChild(wrap);
+}
+
+// ── 转为项目 (M3, FR-A6): idempotent — a second click just navigates ──
+async function convertToProject(runId, btn) {
+  if (runId == null) { alert("缺少 run_id，无法转为项目"); return; }
+  if (btn.dataset.projectId) { window.location.href = "/console/"; return; }
+  if (btn.disabled) return;
+  const orig = btn.textContent;
+  btn.disabled = true; btn.textContent = "转换中…";
+  try {
+    const resp = await fetch("/api/runs/" + encodeURIComponent(runId) + "/project", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({})
+    });
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const proj = await resp.json();
+    const id = proj.id != null ? proj.id : (proj.project && proj.project.id);
+    btn.dataset.projectId = String(id != null ? id : "");
+    btn.textContent = id != null ? ("已转为项目 #" + id + " · 去控制台查看") : "已转为项目 · 去控制台查看";
+  } catch (e) {
+    btn.textContent = orig;
+    alert("转为项目失败: " + e.message);
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -274,7 +499,15 @@ async function loadRuns() {
         dlLink.textContent = "下载";
         dlLink.href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/download";
         dlLink.setAttribute("download", "");
-        act.appendChild(viewBtn); act.appendChild(dlLink);
+        const printLink = document.createElement("a");
+        printLink.textContent = "打印";
+        printLink.href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/print";
+        printLink.target = "_blank"; printLink.rel = "noopener";
+        const pdfLink = document.createElement("a");
+        pdfLink.textContent = "PDF";
+        pdfLink.href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/pdf";
+        pdfLink.target = "_blank"; pdfLink.rel = "noopener";
+        act.appendChild(viewBtn); act.appendChild(dlLink); act.appendChild(printLink); act.appendChild(pdfLink);
       }
       list.appendChild(row);
     });
@@ -300,13 +533,113 @@ async function openRunViewer(artifactId, filename) {
       text = await r.text();
     }
     el("runModalTitle").textContent = filename || ("产物 #" + artifactId);
-    el("runModalBody").textContent = text;
+    renderMarkdownLite(el("runModalBody"), text);
   } catch (e) {
     el("runModalTitle").textContent = filename || "产物";
     el("runModalBody").textContent = "加载失败：" + e.message;
   }
 }
 function closeRunViewer() { el("runModalOverlay").style.display = "none"; }
+
+// ── Lightweight markdown renderer (M3): headings/lists/code/mermaid only.
+// Deliberately not a full markdown lib — this is a viewer for our own
+// generated documents, not user-facing arbitrary markdown. Mermaid blocks
+// degrade to a plain code block on parse failure (never blank/error — Doc B AC).
+function renderMarkdownLite(container, text) {
+  container.innerHTML = "";
+  const lines = String(text == null ? "" : text).split("\n");
+  let i = 0;
+  let listEl = null;
+  function closeList() { listEl = null; }
+  while (i < lines.length) {
+    const line = lines[i];
+    const fence = line.match(/^```\s*([a-zA-Z0-9_-]*)\s*$/);
+    if (fence) {
+      closeList();
+      const lang = (fence[1] || "").toLowerCase();
+      const body = [];
+      i++;
+      while (i < lines.length && !/^```\s*$/.test(lines[i])) { body.push(lines[i]); i++; }
+      i++; // skip the closing fence (or run past EOF if unterminated — best effort)
+      const code = body.join("\n");
+      if (lang === "mermaid") renderMermaidBlock(container, code);
+      else {
+        const pre = document.createElement("pre");
+        pre.className = "md-code";
+        const codeEl = document.createElement("code");
+        codeEl.textContent = code;
+        pre.appendChild(codeEl);
+        container.appendChild(pre);
+      }
+      continue;
+    }
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    if (h) {
+      closeList();
+      const level = Math.min(h[1].length, 3);
+      const hEl = document.createElement("div");
+      hEl.className = "md-h" + level;
+      hEl.textContent = h[2];
+      container.appendChild(hEl);
+      i++; continue;
+    }
+    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    const ul = !ol && line.match(/^\s*[-*]\s+(.*)$/);
+    if (ol || ul) {
+      const tag = ol ? "ol" : "ul";
+      if (!listEl || listEl.tagName.toLowerCase() !== tag) {
+        listEl = document.createElement(tag);
+        listEl.className = "md-list";
+        container.appendChild(listEl);
+      }
+      const li = document.createElement("li");
+      li.textContent = ol ? ol[1] : ul[1];
+      listEl.appendChild(li);
+      i++; continue;
+    }
+    if (line.trim() === "") { closeList(); i++; continue; }
+    if (line.trim() === "---" || line.trim() === "***") { closeList(); container.appendChild(document.createElement("hr")).className = "md-rule"; i++; continue; }
+    closeList();
+    const p = document.createElement("div");
+    p.className = "md-p";
+    p.textContent = line;
+    container.appendChild(p);
+    i++;
+  }
+}
+
+let mermaidSeq = 0;
+function renderMermaidBlock(container, code) {
+  const wrap = document.createElement("div");
+  wrap.className = "md-mermaid";
+  container.appendChild(wrap);
+  if (!window.mermaid || !code.trim()) { showMermaidFallback(wrap, code); return; }
+  const id = "mmd-" + (++mermaidSeq) + "-" + Date.now();
+  try {
+    const result = window.mermaid.render(id, code);
+    // mermaid v10+ returns a Promise<{svg}>; guard defensively in case a
+    // differently-built bundle returns synchronously or via callback.
+    if (result && typeof result.then === "function") {
+      result.then((out) => { wrap.innerHTML = out.svg; }).catch(() => showMermaidFallback(wrap, code));
+    } else if (result && result.svg) {
+      wrap.innerHTML = result.svg;
+    } else {
+      showMermaidFallback(wrap, code);
+    }
+  } catch (e) {
+    showMermaidFallback(wrap, code);
+  }
+}
+function showMermaidFallback(wrap, code) {
+  wrap.innerHTML = "";
+  wrap.className = "md-mermaid md-mermaid-fallback";
+  const pre = document.createElement("pre");
+  pre.className = "md-code";
+  const codeEl = document.createElement("code");
+  codeEl.textContent = code;
+  pre.appendChild(codeEl);
+  wrap.appendChild(pre);
+}
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -325,8 +658,10 @@ el("agentGo").addEventListener("click", goToAgentCreate);
 el("agentGoal").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") goToAgentCreate(); });
 el("runModalClose").addEventListener("click", closeRunViewer);
 el("runModalOverlay").addEventListener("click", (e) => { if (e.target.id === "runModalOverlay") closeRunViewer(); });
+el("themeToggle").addEventListener("click", toggleTheme);
 
 buildCards(); health(); loadRuns();
+setTheme(currentTheme()); // sync toggle glyph + mermaid theme with whatever the anti-flash script already applied
 </script>
 </body>
 </html>

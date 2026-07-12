@@ -20,7 +20,7 @@ function AgentGlyph({ agent }) {
 }
 
 // ─── Header ─────────────────────────────────────────────────────────────
-function Header({ runState, onRun, onReset, project, view, onBackToProjects }) {
+function Header({ runState, onRun, onReset, project, view, onBackToProjects, theme, onToggleTheme }) {
   const label = runState === 'idle' ? 'IDLE'
     : runState === 'done' ? 'COMPLETED'
     : 'RUNNING';
@@ -56,6 +56,16 @@ function Header({ runState, onRun, onReset, project, view, onBackToProjects }) {
         <span className="dot" />
         <span>RUN · {label}</span>
       </div>
+      {/* T5: theme toggle — reuses app.jsx's existing t.theme/setTweak('theme', v)
+          chain via the onToggleTheme callback; no parallel state here. */}
+      <button
+        className="hdr-theme-toggle"
+        onClick={onToggleTheme}
+        title="切换深色/浅色"
+        aria-label="切换深色/浅色"
+      >
+        {theme === 'dark' ? '☀️' : '🌙'}
+      </button>
       {view === 'console' && runState === 'idle' && (
         <button className="hdr-btn primary" onClick={onRun}>
           ▶ 启动 Pipeline <span className="kbd">⌘↵</span>
@@ -71,8 +81,37 @@ function Header({ runState, onRun, onReset, project, view, onBackToProjects }) {
   );
 }
 
+// ─── Recent-runs formatting helpers (T2, FR-A6) ──────────────────────────
+// "ar" prefix keeps these out of the way of other files' globals sharing this
+// window (no module system here — everything loads as sequential <script>s).
+function arDuration(r) {
+  if (r && r.started_at && r.finished_at) {
+    const ms = new Date(r.finished_at) - new Date(r.started_at);
+    if (isFinite(ms) && ms >= 0) {
+      const s = Math.round(ms / 1000);
+      const m = Math.floor(s / 60);
+      return m > 0 ? `${m}m${String(s % 60).padStart(2, '0')}s` : `${s}s`;
+    }
+  }
+  return null;
+}
+function arLabel(r) {
+  const id = r && r.id != null ? '#' + r.id : '';
+  const idea = (r && (r.idea_text || r.idea || r.title)) || '';
+  const short = idea.length > 14 ? idea.slice(0, 14) + '…' : idea;
+  return [id, short].filter(Boolean).join(' ') || '(无标题)';
+}
+function arStatusText(r) {
+  const s = (r && r.status) || '';
+  const dur = arDuration(r);
+  if (s === 'done' || s === '已完成') return dur ? `✓ ${dur}` : '✓';
+  if (s === 'error' || s === 'failed') return '✗ 失败';
+  if (s === 'running' || s === '进行中') return '● 运行中';
+  return s || '—';
+}
+
 // ─── Left rail — agent list ─────────────────────────────────────────────
-function AgentRail({ agents, activeId, runningId, completed, onSelect }) {
+function AgentRail({ agents, activeId, runningId, completed, onSelect, recentRuns = [] }) {
   return (
     <aside className="rail">
       <div className="rail-section">
@@ -111,10 +150,19 @@ function AgentRail({ agents, activeId, runningId, completed, onSelect }) {
         <h4 style={{ margin: '0 0 8px', color: 'var(--muted)', fontSize: 10, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
           Recent runs
         </h4>
-        <div className="run-item"><span>#2891 反馈系统</span><span className="ok">✓ 4m12s</span></div>
-        <div className="run-item"><span>#2890 优惠券中台</span><span className="ok">✓ 6m48s</span></div>
-        <div className="run-item"><span>#2889 客服工作台</span><span>↻ 重启</span></div>
-        <div className="run-item"><span>#2888 数据看板</span><span className="ok">✓ 3m52s</span></div>
+        {/* T2/FR-A6: sourced from dashboard.recent_runs (see app.jsx refreshDashboard) —
+            was a hardcoded 4-row list, now the same fetch that feeds the Projects KPI
+            cards, so this can't drift into its own "54 vs 12"-style stale number. */}
+        {recentRuns.length === 0 ? (
+          <div className="run-item"><span style={{ color: 'var(--muted)' }}>暂无历史 run</span></div>
+        ) : (
+          recentRuns.slice(0, 6).map((r, i) => (
+            <div className="run-item" key={r && r.id != null ? r.id : i}>
+              <span>{arLabel(r)}</span>
+              <span className={(r && (r.status === 'done' || r.status === '已完成')) ? 'ok' : ''}>{arStatusText(r)}</span>
+            </div>
+          ))
+        )}
       </div>
     </aside>
   );

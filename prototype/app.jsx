@@ -2,8 +2,24 @@
 
 const { useState: useStateApp, useEffect: useEffectApp, useRef: useRefApp, useMemo: useMemoApp, useCallback: useCallbackApp } = React;
 
+// T5: shared 'hermes_theme' localStorage key with /live.html — priority
+// localStorage → prefers-color-scheme → light. Only read once at module load to
+// seed useTweaks' initial state; all *writes* flow through the existing
+// setTweak('theme', v) path (see the data-theme effect below), so this stays the
+// single source of truth rather than a parallel mechanism.
+function hzInitialTheme() {
+  try {
+    const saved = localStorage.getItem('hermes_theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch (e) { /* localStorage unavailable — fall through */ }
+  try {
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+  } catch (e) { /* matchMedia unavailable — fall through */ }
+  return 'light';
+}
+
 function App() {
-  const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
+  const [t, setTweak] = useTweaks({ ...TWEAK_DEFAULTS, theme: hzInitialTheme() });
   const agents = window.HERMES_AGENTS;
 
   // --- top-level view: 'console' | 'projects' | 'library' | 'settings' | 'agents' ---
@@ -18,10 +34,19 @@ function App() {
       return 'projects';
     }
   });
-  // --- selected project ---
-  const [projects, setProjects] = useStateApp(window.PROJECTS);
+  // --- selected project (M3, FR-A6: real data — see refreshProjects/refreshDashboard
+  // below; window.PROJECTS mock array is no longer the source, see data.js) ---
+  // currentProjectId only still feeds the Console mock-pipeline breadcrumb (Doc B
+  // §2 原则3 — that scripted demo is explicitly out of scope this iteration); the
+  // fallback object keeps it crash-safe now that the real list can be empty or not
+  // contain this stale default id.
   const [currentProjectId, setCurrentProjectId] = useStateApp(2891);
-  const currentProject = projects.find(p => p.id === currentProjectId) || projects[0];
+  const [projectsList, setProjectsList] = useStateApp([]);
+  const [projectsLoaded, setProjectsLoaded] = useStateApp(false);
+  const [projectsError, setProjectsError] = useStateApp(null);
+  const [dashboard, setDashboard] = useStateApp(null);
+  const [dashboardError, setDashboardError] = useStateApp(null);
+  const currentProject = projectsList.find(p => p.id === currentProjectId) || projectsList[0] || { id: currentProjectId, name: '未命名项目' };
 
   // --- core run state ---
   const [activeId, setActiveId] = useStateApp('req');
@@ -84,10 +109,53 @@ function App() {
   // fetched once when the console loads (not lazily on first visit to the Agents view)
   useEffectApp(() => { refreshAgents(); }, [refreshAgents]);
 
-  // theme
+  // --- Projects + dashboard (M3, FR-A6) ---
+  // Same lifted-to-App pattern as agentsList/refreshAgents above, and for the same
+  // reason: Doc B's implementation constraint requires the Projects KPI cards, the
+  // Projects table, AND AgentRail's "Recent runs" to read off ONE fetch each rather
+  // than three independently-hardcoded numbers (the exact "54 vs 12" duplication bug
+  // Doc A flagged). ProjectsView and AgentRail both just render whatever these hold.
+  const refreshProjects = useCallbackApp(async () => {
+    try {
+      const resp = await fetch('/api/projects');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const j = await resp.json();
+      setProjectsList(Array.isArray(j.projects) ? j.projects : []);
+      setProjectsError(null);
+    } catch (e) {
+      setProjectsError(e?.message || '网络错误');
+    } finally {
+      setProjectsLoaded(true);
+    }
+  }, []);
+  const refreshDashboard = useCallbackApp(async () => {
+    try {
+      const resp = await fetch('/api/dashboard');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const j = await resp.json();
+      setDashboard(j);
+      setDashboardError(null);
+    } catch (e) {
+      setDashboardError(e?.message || '网络错误');
+    }
+  }, []);
+  const refreshProjectsAndDashboard = useCallbackApp(() => {
+    refreshProjects();
+    refreshDashboard();
+  }, [refreshProjects, refreshDashboard]);
+  useEffectApp(() => { refreshProjectsAndDashboard(); }, [refreshProjectsAndDashboard]);
+
+  // theme (T5) — single mounting chain for both the header toggle and the Tweaks
+  // panel's existing radio: both just call setTweak('theme', v); this effect is the
+  // only place that touches the DOM attribute + persists to the cross-page
+  // localStorage key, so there is no separate/parallel theme mechanism.
   useEffectApp(() => {
     document.documentElement.setAttribute('data-theme', t.theme);
+    try { localStorage.setItem('hermes_theme', t.theme); } catch (e) { /* best-effort persistence */ }
   }, [t.theme]);
+  const onToggleTheme = useCallbackApp(() => {
+    setTweak('theme', t.theme === 'dark' ? 'light' : 'dark');
+  }, [t.theme, setTweak]);
 
   // accent override
   useEffectApp(() => {
@@ -302,6 +370,8 @@ function App() {
         project={{ workspace: 'fenghuang-tech', name: view === 'console' ? `#${currentProject.id} ${currentProject.name}` : view === 'agents' ? 'Agents' : '所有项目' }}
         view={view}
         onBackToProjects={() => setView('projects')}
+        theme={t.theme}
+        onToggleTheme={onToggleTheme}
       />
       <div className="app-body">
         <NavRail view={view} setView={setView} agentsCount={agentsList.length} />
@@ -313,6 +383,7 @@ function App() {
               runningId={runningId}
               completed={completed}
               onSelect={setActiveId}
+              recentRuns={dashboard?.recent_runs || []}
             />
             <div className="center">
               {t.showWorkflow && (
@@ -358,9 +429,11 @@ function App() {
         )}
         {view === 'projects' && (
           <ProjectsView
-            projects={projects}
-            currentProjectId={currentProjectId}
-            onOpenProject={(id) => { setCurrentProjectId(id); setView('console'); onReset(); }}
+            projects={projectsList}
+            projectsLoaded={projectsLoaded}
+            projectsError={projectsError}
+            dashboard={dashboard}
+            onRefresh={refreshProjectsAndDashboard}
             onNewProject={() => { setView('console'); onReset(); setActiveId('req'); }}
           />
         )}

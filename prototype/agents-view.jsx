@@ -441,6 +441,12 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
     if (ev.artifact === 'agent_md') { setAgentMdDone(true); setAgentMdSizeKb(ev.size_kb ?? null); }
     else if (ev.artifact === 'memory_md') { setMemoryMdDone(true); setMemoryMdSizeKb(ev.size_kb ?? null); }
   }
+  // T4 fix: check_report used to append BOTH a summary line AND one line per item —
+  // but the backend already streams one step_line per check item as it validates, so
+  // the item-level detail was rendered twice. check_report now only owns a single
+  // summary badge line ("确定性检查 6/6 通过"), tagged via `_summary` so a later
+  // check_report (e.g. after a retry attempt) *replaces* it in place instead of
+  // appending a duplicate — the per-item detail lines stay exclusively step_line's job.
   function onCheckReport(ev) {
     if (!mountedRef.current) return;
     setSteps((prev) => {
@@ -455,13 +461,11 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
         mark: ev.passed ? '✓' : '·',
         text: `${attemptPrefix}确定性检查 ${passedCount}/${total || passedCount} 通过`,
         ok: !!ev.passed,
+        _summary: true,
       };
-      const itemLines = items.map((it) => {
-        const label = (it && (it.label || it.name || it.text || it.desc)) || null;
-        if (!label) return null;
-        return { mark: okOf(it) ? '✓' : '✗', text: label, ok: okOf(it) };
-      }).filter(Boolean);
-      return prev.map((s, i) => (i === idx ? { ...s, lines: [...s.lines, summaryLine, ...itemLines] } : s));
+      return prev.map((s, i) => (i === idx
+        ? { ...s, lines: [...s.lines.filter((ln) => !ln._summary), summaryLine] }
+        : s));
     });
   }
   function onEvalReport(ev) {
