@@ -17,14 +17,14 @@
 <title>Hermes Console — 控制台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111'/%3E%3Ctext x='16' y='23' font-size='19' font-family='monospace' font-weight='bold' fill='%23fff' text-anchor='middle'%3EH%3C/text%3E%3C/svg%3E" />
 <!-- ── 静态资源缓存根治 ──────────────────────────────────────────────────
-     ASSET_V = 0.6.0：本页全部本地 <script>/<link> 统一携带 ?v=0.6.0，取值与
+     ASSET_V = 0.6.0：本页全部本地 <script>/<link> 统一携带 ?v=0.6.1，取值与
      header 版本徽章同源（components.jsx 的 v0.6.0-monitor）。每次发版随版本
      徽章一起 bump——本页所有 ?v= + backend/static/live.html 里 vendor 的 ?v=。
      背景：用户与验收两次撞上浏览器强缓存旧 JSX（部分文件走 memory cache 的
      旧版、部分回源拿到新版，新旧混载 → 按钮全哑/视图空白）。StaticFiles 虽带
      ETag，但浏览器 memory cache 不回源；query 参数是零依赖的可靠失效手段。
      unpkg 外链是带 SRI 的固定版本 URL，无此问题，不加参。 -->
-<link rel="stylesheet" href="style.css?v=0.6.0" />
+<link rel="stylesheet" href="style.css?v=0.6.1" />
 </head>
 <body>
 <div id="root"></div>
@@ -33,14 +33,14 @@
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
-<script src="data.js?v=0.6.0"></script>
-<script type="text/babel" src="tweaks-panel.jsx?v=0.6.0"></script>
-<script type="text/babel" src="components.jsx?v=0.6.0"></script>
-<script type="text/babel" src="projects-view.jsx?v=0.6.0"></script>
-<script type="text/babel" src="skill-library.jsx?v=0.6.0"></script>
-<script type="text/babel" src="settings-view.jsx?v=0.6.0"></script>
-<script type="text/babel" src="agents-view.jsx?v=0.6.0"></script>
-<script type="text/babel" src="market-view.jsx?v=0.6.0"></script>
-<script type="text/babel" src="app.jsx?v=0.6.0"></script>
+<script src="data.js?v=0.6.1"></script>
+<script type="text/babel" src="tweaks-panel.jsx?v=0.6.1"></script>
+<script type="text/babel" src="components.jsx?v=0.6.1"></script>
+<script type="text/babel" src="projects-view.jsx?v=0.6.1"></script>
+<script type="text/babel" src="skill-library.jsx?v=0.6.1"></script>
+<script type="text/babel" src="settings-view.jsx?v=0.6.1"></script>
+<script type="text/babel" src="agents-view.jsx?v=0.6.1"></script>
+<script type="text/babel" src="market-view.jsx?v=0.6.1"></script>
+<script type="text/babel" src="app.jsx?v=0.6.1"></script>
 </body>
 </html>

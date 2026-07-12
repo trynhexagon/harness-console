@@ -126,7 +126,7 @@
      assuming a white canvas; the API contract has no dark-theme render variant, so we
      keep a fixed white backing plate rather than let dark-colored diagram strokes/text
      disappear against a dark panel. */
-  .arch-result img { max-width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; display:block; }
+  .arch-result img, .arch-result object { width:100%; max-width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; display:block; }
   .arch-result-actions { margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .arch-result-actions a { border:1px solid var(--line); border-radius:8px; padding:5px 12px; font-size:12px; text-decoration:none; color:var(--ink); }
   .diagram-view-seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
@@ -254,9 +254,9 @@
 </div>
 
 <!-- 缓存根治：?v= 与 /console/ header 版本徽章同源（components.jsx 的
-     v0.6.0-monitor）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
+     v0.6.1-monitor）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
      但浏览器 memory cache 不回源，query 参数是零依赖的可靠失效手段。 -->
-<script src="vendor/mermaid.min.js?v=0.6.0"></script>
+<script src="vendor/mermaid.min.js?v=0.6.1"></script>
 <script>
 const STAGES = [{key:"req",title:"需求分析"},{key:"prd",title:"PRD 编写"},{key:"proto",title:"原型描述"}];
 const el = (id) => document.getElementById(id);
@@ -612,22 +612,31 @@ function renderDiagramResult(ev, typeLabel) {
 
   const hasAnimated = ev.animated_artifact_id != null;
   let showingAnimated = false;
-  let img = null;
+  // SVG 预览用 <object>：<img> 是"静态图像上下文"，部分浏览器不跑 SVG 内的
+  // CSS @keyframes（动态图谱流光会冻结）；<object> 给完整文档上下文。切换
+  // 静态/动态时整体重建节点（部分浏览器对复用 <object> 改 data 不重载）。
+  let imgHolder = null;
   if (ev.svg_artifact_id != null) {
-    img = document.createElement("img");
-    img.alt = ev.filename || "图谱";
-    img.src = "/api/artifacts/" + encodeURIComponent(ev.svg_artifact_id);
-    card.appendChild(img);
+    imgHolder = document.createElement("div");
+    imgHolder.className = "arch-preview-holder";
+    card.appendChild(imgHolder);
   }
   function setImgSrc() {
-    if (!img) return;
+    if (!imgHolder) return;
     const id = showingAnimated ? ev.animated_artifact_id : ev.svg_artifact_id;
-    if (id != null) img.src = "/api/artifacts/" + encodeURIComponent(id);
+    if (id == null) return;
+    imgHolder.innerHTML = "";
+    const obj = document.createElement("object");
+    obj.type = "image/svg+xml";
+    obj.setAttribute("aria-label", ev.filename || "图谱");
+    obj.data = "/api/artifacts/" + encodeURIComponent(id);
+    imgHolder.appendChild(obj);
   }
+  setImgSrc();
 
   const actions = document.createElement("div");
   actions.className = "arch-result-actions";
-  if (hasAnimated && img) {
+  if (hasAnimated && imgHolder) {
     const seg = document.createElement("div");
     seg.className = "diagram-view-seg";
     const staticBtn = document.createElement("button");

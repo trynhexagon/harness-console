@@ -274,7 +274,7 @@ function Header({ project, view, onBackToProjects, theme, onToggleTheme, me, onA
     <header className="hdr">
       <div className="hdr-brand">
         <div className="hdr-logo">H</div>
-        <div className="hdr-title">HERMES<span className="v">v0.6.0-monitor</span></div>
+        <div className="hdr-title">HERMES<span className="v">v0.6.1-monitor</span></div>
       </div>
       <nav className="pagenav">
         <a className="pn" href="/">Live Pipeline</a>
@@ -936,7 +936,17 @@ function HzArtifactModal({ artifact, onClose }) {
         </div>
         <div className="proj-modal-body">
           {view.mode === 'image' && (
-            <img className="cm-modal-img" src={url} alt={artifact.filename || '产物图片'} />
+            /\.svg$/i.test(artifact.filename || '') ? (
+              // SVG 用 <object> 嵌入：<img> 是"静态图像上下文"，部分浏览器/
+              // 系统设置下不跑 SVG 内的 CSS @keyframes（动态图谱的流光动画会
+              // 冻结）；<object> 给完整文档上下文，动画必跑。内容安全前提：
+              // /api/artifacts 的 SVG 全部是确定性渲染器产物（无脚本、文本
+              // 已转义），评审已核（对抗评审报告"已查·无问题"节）。
+              <object className="cm-modal-img" style={{ width: '100%' }} data={url}
+                      type="image/svg+xml" aria-label={artifact.filename || '产物图片'} />
+            ) : (
+              <img className="cm-modal-img" src={url} alt={artifact.filename || '产物图片'} />
+            )
           )}
           {view.mode === 'pdf' && (
             <div className="proj-modal-empty">
