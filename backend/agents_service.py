@@ -26,7 +26,7 @@ import sqlite3
 import threading
 from typing import AsyncIterator
 
-from . import db
+from . import auth, db
 from .agent_check import CheckItem, run_checks
 from .deepseek_client import chat_complete, has_api_key, stream_chat
 
@@ -300,20 +300,28 @@ def _plan_prompt(goal: str) -> str:
     )
 
 
-async def _plan(goal: str) -> tuple[dict, bool]:
-    """Returns (spec_without_name_code, used_fallback)."""
+async def _plan(goal: str, tenant_slug: str, usage: dict) -> tuple[dict, bool]:
+    """Returns (spec_without_name_code, used_fallback). `usage` is a mutable
+    char-count accumulator (T1.8 tokens_est input) — updated even on the
+    fallback path so a "regulator failed, template used" run still counts
+    the goal text itself as input."""
     if FAKE:
+        usage["chars_in"] += len(goal)
         return make_spec(goal), False
     for _ in range(2):  # 1 try + 1 retry, per Doc C step0 contract
         try:
-            raw = await chat_complete(_plan_prompt(goal), system=_PLAN_SYSTEM, model=MODEL_PLANNER,
-                                       temperature=0.2, max_tokens=1200)
+            prompt = _plan_prompt(goal)
+            raw = await chat_complete(prompt, system=_PLAN_SYSTEM, model=MODEL_PLANNER,
+                                       temperature=0.2, max_tokens=1200, tenant_slug=tenant_slug)
+            usage["chars_in"] += len(prompt) + len(_PLAN_SYSTEM)
+            usage["chars_out"] += len(raw)
             spec = _extract_json(raw)
             _validate_plan_spec(spec)
             spec["purpose"] = goal
             return spec, False
         except Exception:
             continue
+    usage["chars_in"] += len(goal)
     return make_spec(goal), True
 
 
@@ -395,12 +403,15 @@ def _eval_prompt(spec: dict) -> str:
     )
 
 
-async def _eval(spec: dict) -> dict:
+async def _eval(spec: dict, tenant_slug: str, usage: dict) -> dict:
     if FAKE:
         return _fallback_eval_report(spec["name"], _FAKE_EVAL_NOTE)
     try:
-        raw = await chat_complete(_eval_prompt(spec), system=_EVAL_SYSTEM, model=MODEL_PLANNER,
-                                   temperature=0.3, max_tokens=600)
+        prompt = _eval_prompt(spec)
+        raw = await chat_complete(prompt, system=_EVAL_SYSTEM, model=MODEL_PLANNER,
+                                   temperature=0.3, max_tokens=600, tenant_slug=tenant_slug)
+        usage["chars_in"] += len(prompt) + len(_EVAL_SYSTEM)
+        usage["chars_out"] += len(raw)
         report = _extract_json(raw)
         _validate_eval(report)
         return report
@@ -417,9 +428,12 @@ async def _fake_chunks(text: str, n: int = 24) -> AsyncIterator[str]:
         await asyncio.sleep(0.01)
 
 
-async def _llm_body_chunks(prompt: str, system: str, model: str) -> AsyncIterator[str]:
-    async for kind, text in stream_chat(prompt, system=system, model=model, temperature=0.4, max_tokens=2200):
+async def _llm_body_chunks(prompt: str, system: str, model: str, tenant_slug: str, usage: dict) -> AsyncIterator[str]:
+    usage["chars_in"] += len(prompt) + len(system)
+    async for kind, text in stream_chat(prompt, system=system, model=model, temperature=0.4, max_tokens=2200,
+                                         tenant_slug=tenant_slug):
         if kind == "content" and text:
+            usage["chars_out"] += len(text)
             yield text
 
 
@@ -451,20 +465,21 @@ def _step_event(index: int, status: str) -> dict:
 # several sqlite writes)
 # --------------------------------------------------------------------------
 
-def _insert_agent_def(spec: dict, goal: str, runtime: str, slug: str) -> int:
+def _insert_agent_def(spec: dict, goal: str, runtime: str, slug: str, ctx: auth.Ctx) -> int:
     return db.insert_agent_def(
         slug=slug, code=spec["code"], name=spec["name"], role=spec["role"],
         description=goal, system_prompt=f"{spec['role']} — {spec['base']}方向常驻任务 Agent",
-        origin="user", owner_tenant_id=db.DEFAULT_TENANT_ID, runtime=runtime, status="ready",
+        origin="user", owner_tenant_id=ctx.tenant_id, runtime=runtime, status="ready",
         planner_model=MODEL_PLANNER, executor_model=MODEL_EXECUTOR,
     )
 
 
-def _register(goal: str, spec: dict, runtime: str, created: str, agent_md: str, memory_md: str, report: dict) -> dict:
+def _register(goal: str, spec: dict, runtime: str, created: str, agent_md: str, memory_md: str, report: dict,
+              ctx: auth.Ctx) -> dict:
     slug = spec["code"].lower()
     with _CODE_LOCK:
         try:
-            agent_def_id = _insert_agent_def(spec, goal, runtime, slug)
+            agent_def_id = _insert_agent_def(spec, goal, runtime, slug, ctx)
         except sqlite3.IntegrityError:
             # T5 兜底：_allocate_identity 的锁把竞态窗口收得很窄但没做到零
             # （取号之后、插入之前仍隔着两段流式 body 生成 + 检查闸）。真撞上
@@ -477,7 +492,7 @@ def _register(goal: str, spec: dict, runtime: str, created: str, agent_md: str, 
             existing_names = db.list_agent_names()
             finalize_identity(spec, existing_count, existing_names)
             slug = spec["code"].lower()
-            agent_def_id = _insert_agent_def(spec, goal, runtime, slug)
+            agent_def_id = _insert_agent_def(spec, goal, runtime, slug, ctx)
         db.insert_agent_version(agent_def_id, "0.1.0", "draft", None, "首次创建")
 
     a_dir = db.agent_dir(slug)
@@ -499,24 +514,25 @@ def _register(goal: str, spec: dict, runtime: str, created: str, agent_md: str, 
         ("memory_md", "Memory.md", memory_path, memory_size),
         ("eval_report", "eval-report.md", eval_path, eval_size),
     ):
-        db.insert_artifact(run_id=None, agent_def_id=agent_def_id, tenant_id=db.DEFAULT_TENANT_ID,
+        db.insert_artifact(run_id=None, agent_def_id=agent_def_id, tenant_id=ctx.tenant_id,
                             type_=atype, filename=fname, path=path, version=1, size=size)
 
     snapshot = json.dumps({"code": spec["code"], "name": spec["name"], "runtime": runtime,
                             "planner_model": MODEL_PLANNER, "executor_model": MODEL_EXECUTOR}, ensure_ascii=False)
-    db.insert_audit_log(tenant_id=db.DEFAULT_TENANT_ID, actor_id=db.DEFAULT_USER_ID,
+    db.insert_audit_log(tenant_id=ctx.tenant_id, actor_id=ctx.user_id,
                          action="create", agent_snapshot=snapshot)
 
     row = db.get_agent_def(agent_def_id)
     return db.to_agent_card(row)
 
 
-def _record_create_failed(goal: str, spec: dict, runtime: str, attempt: int, items: list[CheckItem]) -> None:
+def _record_create_failed(goal: str, spec: dict, runtime: str, attempt: int, items: list[CheckItem],
+                           ctx: auth.Ctx) -> None:
     snapshot = json.dumps({
         "goal": goal, "code": spec.get("code"), "name": spec.get("name"), "runtime": runtime,
         "attempts": attempt, "last_check": [i.to_dict() for i in items],
     }, ensure_ascii=False)
-    db.insert_audit_log(tenant_id=db.DEFAULT_TENANT_ID, actor_id=db.DEFAULT_USER_ID,
+    db.insert_audit_log(tenant_id=ctx.tenant_id, actor_id=ctx.user_id,
                          action="create_failed", agent_snapshot=snapshot)
 
 
@@ -524,7 +540,7 @@ def _record_create_failed(goal: str, spec: dict, runtime: str, attempt: int, ite
 # Main SSE generator — consumed directly by the FastAPI route.
 # --------------------------------------------------------------------------
 
-async def create_agent_stream(goal: str, runtime: str) -> AsyncIterator[str]:
+async def create_agent_stream(goal: str, runtime: str, ctx: auth.Ctx) -> AsyncIterator[str]:
     goal = (goal or "").strip()
     if not goal:
         yield _sse({"type": "error", "message": "请输入一句话目的与目标"})
@@ -532,9 +548,11 @@ async def create_agent_stream(goal: str, runtime: str) -> AsyncIterator[str]:
     if runtime not in ("hermes", "claude-code"):
         yield _sse({"type": "error", "message": f"不支持的运行时：{runtime}"})
         return
-    if not FAKE and not has_api_key():
+    if not FAKE and not has_api_key(ctx.tenant_slug):
         yield _sse({"type": "error", "message": "DEEPSEEK_API_KEY 未配置，无法调用 planner/executor 模型"})
         return
+
+    usage = {"chars_in": 0, "chars_out": 0}
 
     # Used for display (_plan_lines) and the soft "命名冲突扫描" check only —
     # not the source of truth for the final code/name assignment below,
@@ -545,7 +563,7 @@ async def create_agent_stream(goal: str, runtime: str) -> AsyncIterator[str]:
 
     # Planning happens before "start" so `start` can carry the resolved
     # name/code (the SSE contract requires them there).
-    spec, used_fallback = await _plan(goal)
+    spec, used_fallback = await _plan(goal, ctx.tenant_slug, usage)
     # T5 并发编号锁：真正参与最终分配的取号发生在这里（锁内 fresh 读 +
     # finalize_identity），不是上面那份 planning 之前、可能已经过期的快照。
     await asyncio.to_thread(_allocate_identity, spec)
@@ -577,7 +595,8 @@ async def create_agent_stream(goal: str, runtime: str) -> AsyncIterator[str]:
             chunks = _fake_chunks(build_agent_md(spec, runtime, created))
             prefix = ""
         else:
-            chunks = _llm_body_chunks(_agent_body_prompt(spec, feedback), _AGENT_BODY_SYSTEM, MODEL_EXECUTOR)
+            chunks = _llm_body_chunks(_agent_body_prompt(spec, feedback), _AGENT_BODY_SYSTEM, MODEL_EXECUTOR,
+                                       ctx.tenant_slug, usage)
             prefix = _agent_frontmatter(spec, runtime, created) + "\n\n"
         async for sse in _stream_artifact("agent_md", prefix, chunks, result):
             yield sse
@@ -592,7 +611,8 @@ async def create_agent_stream(goal: str, runtime: str) -> AsyncIterator[str]:
             chunks = _fake_chunks(build_memory_md(spec, created))
             prefix = ""
         else:
-            chunks = _llm_body_chunks(_memory_body_prompt(spec, created, feedback), _MEMORY_BODY_SYSTEM, MODEL_EXECUTOR)
+            chunks = _llm_body_chunks(_memory_body_prompt(spec, created, feedback), _MEMORY_BODY_SYSTEM, MODEL_EXECUTOR,
+                                       ctx.tenant_slug, usage)
             prefix = _memory_frontmatter(spec, created) + "\n\n"
         async for sse in _stream_artifact("memory_md", prefix, chunks, result):
             yield sse
@@ -617,16 +637,20 @@ async def create_agent_stream(goal: str, runtime: str) -> AsyncIterator[str]:
             feedback = "；".join(i.detail for i in items if not i.passed)
 
     if not passed:
-        await asyncio.to_thread(_record_create_failed, goal, spec, runtime, attempt, items)
+        await asyncio.to_thread(_record_create_failed, goal, spec, runtime, attempt, items, ctx)
         yield _sse({"type": "error", "message": f"检查未通过（已重试 {attempt} 次），创建失败，未注册"})
         return
 
     yield _sse(_step_event(4, "active"))
-    report = await _eval(spec)
+    report = await _eval(spec, ctx.tenant_slug, usage)
     yield _sse({"type": "eval_report", "verdict": report["verdict"], "scores": report["scores"], "note": report["note"]})
     yield _sse(_step_event(4, "done"))
 
-    card = await asyncio.to_thread(_register, goal, spec, runtime, created, agent_md, memory_md, report)
+    card = await asyncio.to_thread(_register, goal, spec, runtime, created, agent_md, memory_md, report, ctx)
+    # T1.8 usage 记账：整条创建流水线（plan/agent_md/memory_md/eval 四次模型
+    # 调用，fake 模式下按模板文本估算）汇总一次写入，不逐步写多条行。
+    tokens_est = (usage["chars_in"] + usage["chars_out"]) // 3
+    await asyncio.to_thread(db.insert_usage_log, tenant_id=ctx.tenant_id, kind="agent_create", tokens_est=tokens_est)
     yield _sse({"type": "registered", "agent": card})
 
 
@@ -634,14 +658,21 @@ async def create_agent_stream(goal: str, runtime: str) -> AsyncIterator[str]:
 # FR-C2 · delete
 # --------------------------------------------------------------------------
 
-def delete_agent(agent_id: int, confirm_name: str) -> tuple[int, dict]:
+def delete_agent(agent_id: int, confirm_name: str, ctx: auth.Ctx) -> tuple[int, dict]:
     """Returns (http_status, body). Pure sync — cheap sqlite + fs ops, called
-    via asyncio.to_thread from the route."""
+    via asyncio.to_thread from the route.
+
+    FR-B4 T1.5 tenant isolation: a user Agent owned by another tenant is
+    reported as 404 (not 403) — "不泄露存在性". Builtin Agents stay globally
+    protected regardless of caller tenant (pre-existing 403 behavior,
+    unchanged)."""
     row = db.get_agent_def(agent_id)
     if row is None:
         return 404, {"error": "not_found"}
     if row["origin"] == "builtin":
         return 403, {"error": "builtin_protected"}
+    if row["owner_tenant_id"] != ctx.tenant_id:
+        return 404, {"error": "not_found"}
     if confirm_name.strip() != row["name"]:
         return 400, {"error": "name_mismatch"}
 
@@ -651,7 +682,7 @@ def delete_agent(agent_id: int, confirm_name: str) -> tuple[int, dict]:
         "role": row["role"], "runtime": row["runtime"],
         "files": [a["filename"] for a in artifacts],
     }, ensure_ascii=False)
-    db.insert_audit_log(tenant_id=db.DEFAULT_TENANT_ID, actor_id=db.DEFAULT_USER_ID,
+    db.insert_audit_log(tenant_id=ctx.tenant_id, actor_id=ctx.user_id,
                          action="delete", agent_snapshot=snapshot)
 
     db.delete_agent(agent_id)

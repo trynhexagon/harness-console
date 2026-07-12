@@ -66,7 +66,11 @@ _load_dotenv_if_present(_REPO_ROOT)
 from backend import arch_spec_schema, db  # noqa: E402
 from backend.diagram_service import MAX_ATTEMPTS, get_spec, run_render  # noqa: E402
 
-PER_EXAMPLE_TIMEOUT_S = 60
+# T4 修复：原 60s 包住整个 3-attempt 循环——`diagram_service._SPEC_TIMEOUT_S`
+# 单次尝试就给到 120s，3 次顶格加渲染开销轻松超过 60s，之前"②超时"这个
+# spike 失败模式的真正来源就是这道墙，不是生产管线本身跑不完。改成
+# 3×单次超时+冗余，不再让 harness 自己的墙比被测代码的重试预算还紧。
+PER_EXAMPLE_TIMEOUT_S = 420
 
 # 20 例，复杂度大致递增：单用户 CRUD → 多方协作/强一致/多子系统集成。
 EXAMPLES: list[dict] = [
@@ -174,14 +178,32 @@ class SpikeResult:
 
 async def _run_one(example: dict) -> SpikeResult:
     """一例的完整 attempt 循环，与 `diagram_service.generate_arch_diagram_stream`
-    的重试契约一致（同一个 MAX_ATTEMPTS、同一套 get_spec/run_render）。"""
+    的重试契约一致（同一个 MAX_ATTEMPTS、同一套 get_spec/run_render）。
+
+    T4 修复（2026-07 迭代，喂给 sonnet5 的原始故障归因"③解析异常未走重试"）：
+    此前 `get_spec(...)` 调用没有包在 per-attempt 的 try/except 里——一旦模型
+    输出解析失败（截断/非 JSON），异常会直接冲出整个 `for` 循环，被最外层的
+    `except Exception` 捕获并把整例判为 ERROR，attempt 2/3 根本没有机会跑，
+    等于对"解析失败"这一种失败模式完全不重试。这与生产代码
+    `diagram_service.generate_arch_diagram_stream` 的行为不一致——那边
+    `get_spec` 调用本就包在 for 循环内的 try/except 里，解析失败会正常
+    `continue` 到下一次尝试。本模块的 docstring 说"与生产管线重试契约一致"，
+    实际实现却在这一点上和生产 drift 了——这里补上同样的 per-attempt
+    try/except，让 spike 数字反映真实的生产重试行为。"""
     result = SpikeResult(id=example["id"], label=example["label"])
     t0 = time.monotonic()
     feedback = ""
     try:
         for attempt in range(1, MAX_ATTEMPTS + 1):
             result.attempts = attempt
-            spec = await get_spec(example["text"], example["label"], feedback)
+            try:
+                spec = await get_spec(example["text"], example["label"], feedback)
+            except Exception as exc:
+                failures = [f"spec 生成/解析失败：{type(exc).__name__}: {exc}",
+                            "你的输出不是完整 JSON（可能被截断），只输出紧凑 JSON，压缩层数/节点数/label 长度，总长度控制在 2500 字符以内"]
+                result.failure_modes.append({"attempt": attempt, "stage": "parse", "detail": failures})
+                feedback = "；".join(failures)
+                continue
 
             problems = arch_spec_schema.validate_spec(spec)
             if problems:

@@ -26,7 +26,7 @@ import sys
 import tempfile
 from typing import AsyncIterator, Optional
 
-from . import agents_service, arch_spec_schema, artifact_util, db
+from . import agents_service, arch_spec_schema, artifact_util, auth, db
 from .deepseek_client import chat_complete, has_api_key
 from .llm_json import extract_json
 
@@ -38,6 +38,14 @@ _WEBAPP_EXAMPLE_PATH = os.path.join(VENDOR_DIR, "webapp-arch.json")
 MAX_ATTEMPTS = 3
 _RENDER_TIMEOUT_S = 30  # 实测单次渲染 ~0.6s（Doc B FR-A4）；30s 给足冗余而不至于挂死 SSE 流
 _DOC_EXCERPT_CHARS = 6000
+
+# T4 · spike 实测 pass@1=35%，主因①JSON 截断②超时③（spike 脚本自身的）解析
+# 异常未走重试——生产 `generate_arch_diagram_stream` 的 attempt 循环本就把
+# get_spec 的异常按可重试失败处理（见该函数），这里补的是让截断/超时更不容易
+# 发生：更大的 max_tokens 上限、更宽裕但仍有界的单次超时、以及在 prompt 里
+# 显式限制产出规模（紧凑 JSON + 规模上限）从源头降低命中输出上限的概率。
+_SPEC_MAX_TOKENS = 4096
+_SPEC_TIMEOUT_S = 120.0
 
 with open(_WEBAPP_EXAMPLE_PATH, encoding="utf-8") as _f:
     _WEBAPP_EXAMPLE_JSON = _f.read()
@@ -54,7 +62,7 @@ def _sse(obj: dict) -> str:
 _ARCH_SPEC_SYSTEM = (
     "你是架构图 spec 生成器。任务：根据一份产品需求文档摘要，产出一份符合 "
     "arch-diagram 引擎 JSON Schema 的分层架构图 spec。只输出 JSON 本体，不要代码块围栏，"
-    "不要任何解释文字。\n\n"
+    "不要任何解释文字，不要在 JSON 前后添加任何说明性文字。\n\n"
     "Schema 说明：\n"
     "- title（必填 string）：架构图标题；subtitle（可选）；style（可选，"
     "'clean-light' | 'dark-tech'，默认 clean-light）\n"
@@ -69,8 +77,17 @@ _ARCH_SPEC_SYSTEM = (
     "kind(可选，'flow'|'dep'|'bidir'，默认 flow), label(可选), animated(可选bool，"
     "本服务不使用，可忽略)}\n"
     "- 所有 id 必须唯一；edges 的 from/to 必须引用真实存在的 node id 或 group label。\n\n"
+    "**硬性规模上限（务必遵守，超限是历史上最常见的失败原因——输出被截断导致"
+    "不是完整 JSON）**：\n"
+    "- 最多 4 个 layer；每个 layer 最多 6 个 node\n"
+    "- 每个 label 最多 14 个字（中文按字计，标点计入）\n"
+    "- edges 最多 14 条\n"
+    "- 整个 JSON 输出压缩为紧凑格式（不要缩进、不要多余空格/换行），总长度必须"
+    "控制在 2500 字符以内\n"
+    "- 用最小但能覆盖需求核心分层的结构表达架构，不要为了「看起来完整」堆砌"
+    "节点——规模上限是硬约束，优先级高于覆盖细节\n\n"
     "下面是一个可运行的示例 spec（few-shot，仅供格式参考，内容与你要生成的架构无关，"
-    "不要照抄其业务内容）：\n"
+    "不要照抄其业务内容；示例本身未必满足上面的紧凑度要求，你的输出必须满足）：\n"
     f"{_WEBAPP_EXAMPLE_JSON}"
 )
 
@@ -81,25 +98,55 @@ def _arch_spec_prompt(doc_excerpt: str, idea_label: str, feedback: str) -> str:
         f"{fb}产品需求文档摘要（用于提炼系统的分层架构，不要照抄文字，要提炼为组件/层/数据流）：\n"
         f"{doc_excerpt}\n\n"
         f"架构图标题建议使用：{idea_label}\n"
-        "请输出符合 schema 的完整 JSON spec 本体。"
+        "请输出符合 schema 的完整 JSON spec 本体——只输出 JSON，紧凑格式，遵守 system "
+        "prompt 里的规模上限。"
     )
 
 
-async def get_spec(doc_excerpt: str, idea_label: str, feedback: str = "") -> dict:
+class SpecGenerationError(ValueError):
+    """Raised when the model's raw output isn't parseable JSON (T4: 解析
+    失败/无 JSON/截断). Distinct from a plain ValueError only so callers can
+    build a sharper retry hint without string-sniffing the message."""
+
+
+async def get_spec(doc_excerpt: str, idea_label: str, feedback: str = "", *,
+                    tenant_slug: Optional[str] = None, usage: Optional[dict] = None) -> dict:
     """FAKE 模式（HERMES_FAKE_LLM=1）：直接用 webapp-arch.json 当 spec（title
     换成 idea 截断），不打真实模型调用。真实模式：调用 planner 模型
     （`agents_service.MODEL_PLANNER`，与 FR-C1 的 planner 角色共用同一个环境
-    变量配置，Doc B FR-A4 未额外要求单独的模型配置）。"""
+    变量配置，Doc B FR-A4 未额外要求单独的模型配置）。
+
+    T4 健壮性修复：`max_tokens` 提到 `_SPEC_MAX_TOKENS`（≥4096，原 2200 太
+    容易在复杂架构上截断）；单次尝试超时收紧到 `_SPEC_TIMEOUT_S`（120s，比
+    live pipeline 默认的 180s 更紧，但比 spike 脚本原先包住整个 3-attempt
+    循环的 60s 宽裕得多——那个 60s 才是 spike 报告里"②超时"的真正来源，
+    见 `scripts/spike_arch_spec.py` 的修复说明）。解析失败在这里包成
+    `SpecGenerationError`，附带原始输出长度，方便调用方判断是否像是被截断。
+
+    `usage`（可选）：若传入，按 T1.8 口径把本次 prompt+system 长度计入
+    `chars_in`、raw 响应长度计入 `chars_out`（tokens_est 由调用方汇总 //3）。
+    `tenant_slug`（可选）：per-tenant DeepSeek key 解析（FR-B4）。"""
     if agents_service.FAKE:
         spec = json.loads(_WEBAPP_EXAMPLE_JSON)
         spec["title"] = idea_label
+        if usage is not None:
+            usage["chars_in"] += len(doc_excerpt) + len(idea_label)
+            usage["chars_out"] += len(_WEBAPP_EXAMPLE_JSON)
         return spec
+    prompt = _arch_spec_prompt(doc_excerpt, idea_label, feedback)
     raw = await chat_complete(
-        _arch_spec_prompt(doc_excerpt, idea_label, feedback),
-        system=_ARCH_SPEC_SYSTEM, model=agents_service.MODEL_PLANNER,
-        temperature=0.3, max_tokens=2200,
+        prompt, system=_ARCH_SPEC_SYSTEM, model=agents_service.MODEL_PLANNER,
+        temperature=0.3, max_tokens=_SPEC_MAX_TOKENS, tenant_slug=tenant_slug, timeout_s=_SPEC_TIMEOUT_S,
     )
-    return extract_json(raw)
+    if usage is not None:
+        usage["chars_in"] += len(prompt) + len(_ARCH_SPEC_SYSTEM)
+        usage["chars_out"] += len(raw)
+    try:
+        return extract_json(raw)
+    except Exception as exc:
+        raise SpecGenerationError(
+            f"{type(exc).__name__}: {exc}（原始输出 {len(raw)} 字符，可能被截断）"
+        ) from exc
 
 
 # --------------------------------------------------------------------------
@@ -149,7 +196,7 @@ def _write_json(path: str, obj: dict) -> None:
         json.dump(obj, f, ensure_ascii=False, indent=2)
 
 
-def _persist_diagram(run_id: int, version: int, outdir: str, basename: str) -> tuple[int, int, str, str]:
+def _persist_diagram(run_id: int, tenant_id: int, version: int, outdir: str, basename: str) -> tuple[int, int, str, str]:
     """Copies the passing attempt's svg+png into `data/runs/run-<id>/` and
     registers two Artifact rows (type=diagram_arch). Runs off the event
     loop (asyncio.to_thread) — file IO + sqlite writes."""
@@ -162,10 +209,10 @@ def _persist_diagram(run_id: int, version: int, outdir: str, basename: str) -> t
     shutil.copyfile(os.path.join(outdir, f"{basename}.svg"), svg_final)
     shutil.copyfile(os.path.join(outdir, f"{basename}.png"), png_final)
 
-    svg_id = db.insert_artifact(run_id=run_id, agent_def_id=None, tenant_id=db.DEFAULT_TENANT_ID,
+    svg_id = db.insert_artifact(run_id=run_id, agent_def_id=None, tenant_id=tenant_id,
                                  type_="diagram_arch", filename=svg_filename, path=svg_final,
                                  version=version, size=os.path.getsize(svg_final))
-    png_id = db.insert_artifact(run_id=run_id, agent_def_id=None, tenant_id=db.DEFAULT_TENANT_ID,
+    png_id = db.insert_artifact(run_id=run_id, agent_def_id=None, tenant_id=tenant_id,
                                  type_="diagram_arch", filename=png_filename, path=png_final,
                                  version=version, size=os.path.getsize(png_final))
     return svg_id, png_id, svg_filename, png_filename
@@ -175,9 +222,12 @@ def _persist_diagram(run_id: int, version: int, outdir: str, basename: str) -> t
 # Main SSE generator — consumed directly by the FastAPI route.
 # --------------------------------------------------------------------------
 
-async def generate_arch_diagram_stream(run_id: int) -> AsyncIterator[str]:
+async def generate_arch_diagram_stream(run_id: int, ctx: auth.Ctx) -> AsyncIterator[str]:
     run = await asyncio.to_thread(db.get_pipeline_run, run_id)
-    if run is None:
+    # FR-B4 T1.5 tenant isolation: a run belonging to another tenant is
+    # reported identically to "doesn't exist" — no existence leak, same
+    # masking pattern as agents_service.delete_agent's cross-tenant 404.
+    if run is None or run["tenant_id"] != ctx.tenant_id:
         yield _sse({"type": "error", "message": f"run {run_id} 不存在"})
         return
 
@@ -186,7 +236,7 @@ async def generate_arch_diagram_stream(run_id: int) -> AsyncIterator[str]:
         yield _sse({"type": "error", "message": "该 run 暂无需求文档产出，请先完成 Pipeline 生成文档"})
         return
 
-    if not agents_service.FAKE and not has_api_key():
+    if not agents_service.FAKE and not has_api_key(ctx.tenant_slug):
         yield _sse({"type": "error", "message": "DEEPSEEK_API_KEY 未配置，无法调用 planner 模型"})
         return
 
@@ -199,15 +249,21 @@ async def generate_arch_diagram_stream(run_id: int) -> AsyncIterator[str]:
     passed = False
     pass_outdir: Optional[str] = None
     pass_basename: Optional[str] = None
+    usage = {"chars_in": 0, "chars_out": 0}
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         yield _sse({"type": "attempt", "n": attempt})
         yield _sse({"type": "status", "text": f"第 {attempt} 次尝试：生成架构图 spec…"})
 
         try:
-            spec = await get_spec(doc_excerpt, idea_label, feedback)
+            spec = await get_spec(doc_excerpt, idea_label, feedback, tenant_slug=ctx.tenant_slug, usage=usage)
         except Exception as exc:
-            failures = [f"spec 生成/解析失败：{type(exc).__name__}: {exc}"]
+            # T4 修复：无论具体异常类型，一律当可重试失败处理（已经是这样），
+            # 但反馈文案改为显式点名"截断/不完整 JSON"这个最常见根因并要求
+            # 压缩规模——而不是只把原始异常文本转述回去，让模型更容易对症
+            # 下药（Doc B FR-A5 §2 原则 2：闸是脚本，但喂回的诊断要有信息量）。
+            failures = [f"spec 生成/解析失败：{type(exc).__name__}: {exc}",
+                        "你的输出不是完整 JSON（可能被截断），只输出紧凑 JSON，压缩层数/节点数/label 长度，总长度控制在 2500 字符以内"]
             yield _sse({"type": "check_report", "passed": False, "failures": failures})
             feedback = "；".join(failures)
             continue
@@ -244,6 +300,9 @@ async def generate_arch_diagram_stream(run_id: int) -> AsyncIterator[str]:
         feedback = "render --check 未通过，请修正以下问题后重新产出完整 spec JSON：" + "；".join(failures)
         await asyncio.to_thread(shutil.rmtree, outdir, True)
 
+    tokens_est = (usage["chars_in"] + usage["chars_out"]) // 3
+    await asyncio.to_thread(db.insert_usage_log, tenant_id=ctx.tenant_id, kind="diagram", tokens_est=tokens_est)
+
     if not passed or pass_outdir is None or pass_basename is None:
         yield _sse({"type": "error", "message": f"架构图生成失败（已重试 {MAX_ATTEMPTS} 次），未存入 Artifact"})
         return
@@ -251,7 +310,7 @@ async def generate_arch_diagram_stream(run_id: int) -> AsyncIterator[str]:
     yield _sse({"type": "status", "text": "校验通过，落盘并登记 Artifact…"})
     version = doc_artifact["version"]
     svg_id, png_id, svg_filename, _png_filename = await asyncio.to_thread(
-        _persist_diagram, run_id, version, pass_outdir, pass_basename
+        _persist_diagram, run_id, ctx.tenant_id, version, pass_outdir, pass_basename
     )
     await asyncio.to_thread(shutil.rmtree, pass_outdir, True)
 

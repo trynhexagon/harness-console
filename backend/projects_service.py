@@ -30,19 +30,23 @@ DEFAULT_PRIORITY = "P1"
 DEFAULT_OWNER = "owner"
 
 
-def convert_run_to_project(run_id: int, name: Optional[str]) -> tuple[int, dict]:
+def convert_run_to_project(run_id: int, name: Optional[str], ctx) -> tuple[int, dict]:
     """Idempotent: a run already attached to a project returns that project
-    (200) instead of creating a duplicate."""
+    (200) instead of creating a duplicate.
+
+    FR-B4 T1.5 tenant isolation: a run belonging to another tenant is
+    reported as `not_found`, same masking pattern used elsewhere (agent
+    delete, arch-diagram) — cross-tenant existence is never confirmed."""
     run = db.get_pipeline_run(run_id)
-    if run is None:
+    if run is None or run["tenant_id"] != ctx.tenant_id:
         return 404, {"error": "not_found"}
     if run["project_id"]:
         existing = db.get_project(run["project_id"])
         if existing is not None:
             return 200, _project_detail(existing)
     project_name = (name or "").strip() or artifact_util.truncate_label(run["idea_text"])
-    project_id = db.insert_project(tenant_id=db.DEFAULT_TENANT_ID, name=project_name,
-                                    status="进行中", owner_id=db.DEFAULT_USER_ID)
+    project_id = db.insert_project(tenant_id=ctx.tenant_id, name=project_name,
+                                    status="进行中", owner_id=ctx.user_id)
     db.set_run_project(run_id, project_id)
     project = db.get_project(project_id)
     return 200, _project_detail(project)
@@ -90,8 +94,8 @@ def _project_card(project) -> dict:
     }
 
 
-def list_project_cards() -> list[dict]:
-    return [_project_card(p) for p in db.list_projects()]
+def list_project_cards(tenant_id: int) -> list[dict]:
+    return [_project_card(p) for p in db.list_projects(tenant_id)]
 
 
 def _project_detail(project) -> dict:
@@ -116,15 +120,18 @@ def _project_detail(project) -> dict:
     return card
 
 
-def get_project_detail(project_id: int) -> Optional[dict]:
+def get_project_detail(project_id: int, tenant_id: int) -> Optional[dict]:
+    """FR-B4 T1.5: cross-tenant project lookup returns None (→ route's
+    existing 404), same masking pattern as the rest of this iteration's
+    isolation checks."""
     project = db.get_project(project_id)
-    if project is None:
+    if project is None or project["tenant_id"] != tenant_id:
         return None
     return _project_detail(project)
 
 
-def dashboard_summary() -> dict:
-    projects = db.list_projects()
+def dashboard_summary(tenant_id: int) -> dict:
+    projects = db.list_projects(tenant_id)
     active = 0
     done_week = 0
     # Aware-vs-aware comparison（2026-07-12 时区修复）：db.now() 带真实系统
@@ -154,17 +161,17 @@ def dashboard_summary() -> dict:
         else:
             active += 1
 
-    avg_seconds = db.avg_run_duration_seconds() or 0
+    avg_seconds = db.avg_run_duration_seconds(tenant_id) or 0
     recent = [
         {"id": r["id"], "idea_text": r["idea_text"], "status": r["status"], "started_at": r["started_at"]}
-        for r in db.list_recent_runs(limit=5)
+        for r in db.list_recent_runs(tenant_id, limit=5)
     ]
     return {
         # "attention" 固定 0 —— 对应 status "需关注" 这一档本期没有任何写入路径
         # 会产生它（见模块 docstring），不是漏算，是尚未实现该状态机分支。
         "projects": {"active": active, "attention": 0, "done_week": done_week},
         "avg_run_seconds": round(avg_seconds, 1),
-        "artifact_total": db.count_artifacts(),
-        "agent_total": db.count_agent_defs(),
+        "artifact_total": db.count_artifacts(tenant_id),
+        "agent_total": db.count_agent_defs_for_tenant(tenant_id),
         "recent_runs": recent,
     }
