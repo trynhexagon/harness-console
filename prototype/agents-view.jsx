@@ -15,7 +15,7 @@ const AV_EXAMPLE_CHIPS = [
 ];
 const AV_RUNTIME_OPTIONS = [
   { key: 'hermes', label: '◇ Hermes' },
-  { key: 'claude-code', label: '⌘ Claude Code · OpenCode' },
+  { key: 'opencode', label: '⌘ OpenCode' },
 ];
 
 // ─── small helpers (av-prefixed to stay clear of other files' globals) ──
@@ -25,8 +25,13 @@ function avKbSize(text) {
 function avKbFromNumber(n) {
   return typeof n === 'number' && isFinite(n) ? n.toFixed(1) + ' KB' : null;
 }
+// Wave 3 rebrand: the non-Hermes runtime is now labeled "OpenCode" everywhere
+// (dropped "Claude Code" branding from the picker/labels). `rt` can still be
+// the legacy 'claude-code' value on agents created before this change — both
+// that and the new 'opencode' value fall through to the same label so old
+// registry rows don't show a stale/wrong runtime tag.
 function avRtLabel(rt) {
-  return rt === 'hermes' ? '◇ Hermes' : '⌘ Claude Code';
+  return rt === 'hermes' ? '◇ Hermes' : '⌘ OpenCode';
 }
 function avRoleColorClass(role) {
   const r = (role || '').toLowerCase();
@@ -216,7 +221,9 @@ function CreatePipelinePanel(props) {
           {evalReport && (
             <div className="av-eval-card" ref={evalRef}>
               <div className="av-eval-head">
-                <span className="av-eval-badge">{evalStep?.model || 'fable5'}</span>
+                {/* fallback 用角色词而非写死模型名——正常路径 evalStep.model 来自
+                    SSE step 事件（后端真实模型），fallback 只在事件缺失时兜底 */}
+                <span className="av-eval-badge">{evalStep?.model || '规划模型'}</span>
                 <span className="av-eval-title">评估报告</span>
                 <span className="av-eval-spacer" />
                 <span className="av-eval-verdict">{evalReport.verdict}</span>
@@ -323,6 +330,26 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
   const canCreate = hzCan(me?.role, 'create');
   const canDelete = hzCan(me?.role, 'delete');
   const showEntitlement = !!(me && me.authenticated && me.tenant && me.tenant.slug !== 'fenghuang-tech');
+
+  // 联合追加修复：页头徽章的模型名改为真实值——此前写死 fable5/sonnet5，与
+  // 实际能力不符（全系统现跑 deepseek-v4-pro）。角色是产品概念（紫/琥珀双徽章
+  // 视觉保留），模型名必须来自 GET /api/health 的 planner_model/executor_model；
+  // 挂载时拉一次，失败或字段缺失则保持空串 → 徽章只显示角色词不带模型名。
+  // 将来真接入别的模型只改后端 env（MODEL_PLANNER/MODEL_EXECUTOR），这里自动
+  // 跟随，无需再改前端。
+  const [avModels, setAvModels] = useStateAV({ planner: '', executor: '' });
+  useEffectAV(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const r = await hzFetch('/api/health');
+        if (!r.ok) return;
+        const j = await r.json();
+        if (alive) setAvModels({ planner: j.planner_model || '', executor: j.executor_model || '' });
+      } catch (e) { /* 取不到就只显示角色词 */ }
+    })();
+    return () => { alive = false; };
+  }, []);
 
   const [composerText, setComposerText] = useStateAV('');
   const [runtime, setRuntime] = useStateAV('hermes');
@@ -606,7 +633,7 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
       agentLabel: `${genName}${genCode ? ' · ' + genCode : ''}`,
       text,
       loading: false,
-      meta: `markdown · ${avKbSize(text)} · ${executorModel || 'sonnet5'} 生成 · 创建流程进行中`,
+      meta: `markdown · ${avKbSize(text)} · ${executorModel || '执行模型'} 生成 · 创建流程进行中`,
       downloadHref: null,
       onDownload: () => avDownloadBlob(`${genCode || 'agent'}-${fileLabel}`, text),
     });
@@ -674,8 +701,10 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
         <div className={`av-count ${agentsLoaded ? '' : 'loading'}`}>{countLabel}</div>
         <div className="av-head-spacer" />
         <div className="av-role-badges">
-          <span className="av-role-badge fable">fable5 · 规划 / 检查 / 评估</span>
-          <span className="av-role-badge sonnet">sonnet5 · 执行</span>
+          {/* 角色词是产品概念，模型名是 /api/health 实时值（见上方 avModels）。
+              类名 fable/sonnet 只是历史遗留的颜色 token（紫/琥珀），不再是模型宣称。 */}
+          <span className="av-role-badge fable">规划 / 检查 / 评估{avModels.planner ? ` · ${avModels.planner}` : ''}</span>
+          <span className="av-role-badge sonnet">执行{avModels.executor ? ` · ${avModels.executor}` : ''}</span>
         </div>
       </div>
 
@@ -711,7 +740,7 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
           <button className="av-create-btn" disabled={createDisabled} onClick={startCreate}>◈ 创建 Agent</button>
         </div>
         <div className="av-pipeline-hint">
-          创建管线 : fable5 规划 → sonnet5 生成 Agent.md + Memory.md → fable5 检查(确定性闸) → fable5 评估 → 注册 · ⌘/Ctrl+Enter 快速创建
+          创建管线 : 规划 → 生成 Agent.md + Memory.md → 检查(确定性闸) → 评估 → 注册 · ⌘/Ctrl+Enter 快速创建
         </div>
       </section>
 

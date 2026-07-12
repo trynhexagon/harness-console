@@ -100,21 +100,50 @@
   .persisted-actions button.secondary, .persisted-actions a.secondary { background:var(--panel); color:var(--green); border:1px solid var(--green); }
   .persisted-actions button:disabled { opacity:.6; cursor:default; }
 
-  /* ── Architecture-diagram generation box (M2, FR-A4) ─────────────── */
+  /* ── Diagram generation box (Wave 3, FR-D1 — supersedes M2's single-type
+     "生成架构图" box: now a 3-type chip selector + 动态 checkbox feeding
+     POST /api/runs/{run_id}/diagram {type,animate}) ─────────────────────── */
   .arch-box { display:none; margin-top:12px; border:1px solid var(--line); border-radius:10px; background:var(--panel); padding:12px 16px; font-size:12.5px; }
   .arch-box.show { display:block; }
-  .arch-status { max-height:160px; overflow:auto; }
+  .arch-head { font-weight:600; font-size:13px; margin-bottom:10px; }
+  .diagram-type-row { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .diagram-type-chip {
+    font:inherit; font-size:12px; padding:6px 13px; border-radius:20px; cursor:pointer;
+    border:1px solid var(--line); background:var(--bg); color:var(--sub);
+  }
+  .diagram-type-chip:hover { border-color:var(--green); color:var(--ink); }
+  .diagram-type-chip.on { background:var(--invert-bg); color:var(--invert-ink); border-color:var(--invert-bg); }
+  .diagram-animate-row { display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--sub); margin-bottom:10px; cursor:pointer; }
+  .diagram-animate-row input { cursor:pointer; }
+  .diagram-gen-btn { height:34px; padding:0 18px; font-size:12.5px; }
+  .arch-status { max-height:160px; overflow:auto; margin-top:10px; }
   .arch-status-line { color:var(--sub); padding:2px 0; font-family:monospace; font-size:11.5px; white-space:pre-wrap; }
   .arch-status-line.ok { color:var(--green); }
   .arch-status-line.err { color:var(--red); }
   .arch-result { margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); }
-  /* deliberate literal white (not themed): arch-diagram SVGs are rendered server-side
+  .arch-result-badges { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  /* deliberate literal white (not themed): diagram SVGs are rendered server-side
      assuming a white canvas; the API contract has no dark-theme render variant, so we
      keep a fixed white backing plate rather than let dark-colored diagram strokes/text
      disappear against a dark panel. */
   .arch-result img { max-width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; display:block; }
-  .arch-result-actions { margin-top:8px; display:flex; gap:8px; }
+  .arch-result-actions { margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .arch-result-actions a { border:1px solid var(--line); border-radius:8px; padding:5px 12px; font-size:12px; text-decoration:none; color:var(--ink); }
+  .diagram-view-seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .diagram-view-seg button { font:inherit; font-size:12px; padding:5px 12px; border:0; background:var(--panel); color:var(--ink); cursor:pointer; }
+  .diagram-view-seg button + button { border-left:1px solid var(--line); }
+  .diagram-view-seg button.on { background:var(--invert-bg); color:var(--invert-ink); }
+
+  /* ── Run artifact rows (Wave 3: every artifact for a run is now listed —
+     not just the first "doc" one — so diagram-type artifacts are viewable
+     from 历史 RUNS too). .run-row .act below already has flex-wrap:wrap +
+     gap:6px (see "Runs history" block further down) — that's all multiple
+     chips need to wrap cleanly, so nothing to add here. ────────────────── */
+  .run-artifact-chip { display:inline-flex; align-items:center; gap:4px; padding-left:6px; }
+  .run-artifact-chip + .run-artifact-chip { border-left:1px dashed var(--line); padding-left:10px; }
+  .run-artifact-type { font-size:10px; color:var(--sub); font-family:monospace; }
+  .run-artifact-none { color:var(--sub); font-size:11px; }
+  .run-modal-img { max-width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; display:block; margin:0 auto; }
 
   /* ── Runs history (collapsible) ───────────────────────────────────── */
   .runs-section { margin-top:28px; border:1px solid var(--line); border-radius:12px; background:var(--card); overflow:hidden; }
@@ -191,7 +220,10 @@
       <p class="hz-agent-desc">一句话描述「目的」与「目标」，系统自动分解并生成 Agent.md 与 Memory.md。</p>
       <textarea id="agentGoal" rows="3" placeholder="例：每周自动整理团队周报…"></textarea>
       <div class="hz-agent-foot">
-        <span class="hz-agent-hint">fable5 规划 · sonnet5 执行</span>
+        <!-- 联合追加修复：模型名不再写死（原 fable5/sonnet5 与实际能力不符）——
+             health() 成功后用 /api/health 的 planner_model/executor_model 填充，
+             取不到时保持这里的「规划 · 执行」角色词默认。 -->
+        <span class="hz-agent-hint" id="agentHint">规划 · 执行</span>
         <button id="agentGo">去控制台创建 →</button>
       </div>
     </div>
@@ -221,12 +253,26 @@
   </div>
 </div>
 
-<script src="vendor/mermaid.min.js"></script>
+<!-- 缓存根治：?v= 与 /console/ header 版本徽章同源（components.jsx 的
+     v0.6.0-monitor）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
+     但浏览器 memory cache 不回源，query 参数是零依赖的可靠失效手段。 -->
+<script src="vendor/mermaid.min.js?v=0.6.0"></script>
 <script>
 const STAGES = [{key:"req",title:"需求分析"},{key:"prd",title:"PRD 编写"},{key:"proto",title:"原型描述"}];
 const el = (id) => document.getElementById(id);
 const cards = {};
-let currentRunId = null; // populated from the "persisted" SSE event; drives 生成架构图/转为项目
+let currentRunId = null; // populated from the "persisted" SSE event; drives 生成图谱/转为项目
+
+// ── Wave 3, FR-D1: diagram type selector state (module-level — archBox is
+// rebuilt fresh per run via initArchBox(), but the selected type/animate
+// choice deliberately persists across runs so re-generating the same type
+// for a new idea doesn't reset the picker). ──────────────────────────────
+const DIAGRAM_TYPES = [
+  { key: "business_arch", label: "业务架构图" },
+  { key: "product_arch", label: "产品功能架构图" },
+  { key: "process_swimlane", label: "业务流程图（泳道）" },
+];
+let selectedDiagramType = DIAGRAM_TYPES[0].key;
 
 // ── Theme (T5): localStorage 'hermes_theme' shared with /console/, anti-flash script
 // in <head> already set the initial data-theme before first paint. ─────────────────
@@ -241,7 +287,15 @@ function applyMermaidTheme() {
     // our code never touched it). That graphic is exactly the "blank/error block" Doc
     // B's AC forbids. Suppressing it makes render() reject cleanly so our own
     // showMermaidFallback() (a plain code block) is the only thing the user ever sees.
-    window.mermaid.initialize({ startOnLoad: false, securityLevel: "loose", suppressErrorRendering: true, theme: currentTheme() === "dark" ? "dark" : "default" });
+    //
+    // securityLevel "strict" (P2-1): the rendered SVG goes into the page via
+    // innerHTML (see renderMermaidBlock), and diagram source is LLM-generated —
+    // "loose" would let a diagram smuggle raw HTML/click handlers through labels
+    // straight into that sink. "strict" makes mermaid sanitize label text and
+    // disable click bindings. Tradeoff (verified): plain node/edge text labels
+    // render unchanged; only embedded-HTML labels get escaped/neutered — none of
+    // our generated documents use those, so nothing user-visible is lost.
+    window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: currentTheme() === "dark" ? "dark" : "default" });
   } catch (e) { /* mermaid optional — degrade gracefully at render time */ }
 }
 function setTheme(t) {
@@ -334,6 +388,13 @@ async function health() {
   try {
     const r = await hzFetch("/api/health"); const j = await r.json();
     el("dot").className = "dot ok"; el("status").textContent = j.model + " · 就绪";
+    // 联合追加修复：快捷卡脚注的模型名改为 /api/health 真实值（planner_model/
+    // executor_model），不再写死 fable5/sonnet5；字段缺失时退回角色词。
+    const hint = el("agentHint");
+    if (hint) {
+      hint.textContent = (j.planner_model ? "规划 " + j.planner_model : "规划") +
+                         " · " + (j.executor_model ? "执行 " + j.executor_model : "执行");
+    }
   } catch { el("dot").className = "dot err"; el("status").textContent = "后端未连接（docker compose up）"; }
 }
 
@@ -380,7 +441,10 @@ function handle(ev) {
   // any other/unknown event type is silently ignored (forward-compatible)
 }
 
-// ── Persisted-artifact banner: MD 下载 + 打印/PDF + 生成架构图 + 转为项目 ──
+// ── Persisted-artifact banner: MD 下载 + 打印/PDF + 转为项目 (Wave 3: the
+// old single "生成架构图" trigger button is gone — initArchBox() below now
+// renders the type-selector panel directly under this banner, no extra click
+// needed to reveal it) ──────────────────────────────────────────────────────
 function showPersisted(ev) {
   currentRunId = ev.run_id != null ? ev.run_id : currentRunId;
   const box = el("persisted");
@@ -417,11 +481,6 @@ function showPersisted(ev) {
     actions.appendChild(pdfA);
   }
 
-  const archBtn = document.createElement("button");
-  archBtn.textContent = "生成架构图";
-  archBtn.addEventListener("click", () => generateArchDiagram(currentRunId, archBtn));
-  actions.appendChild(archBtn);
-
   const projBtn = document.createElement("button");
   projBtn.className = "secondary";
   projBtn.textContent = "转为项目";
@@ -429,29 +488,72 @@ function showPersisted(ev) {
   actions.appendChild(projBtn);
 
   box.appendChild(actions);
+  initArchBox();
 }
 
-// ── 生成架构图 (M2, FR-A4): SSE → status/attempt/check_report/done/error ──
-async function generateArchDiagram(runId, triggerBtn) {
-  if (runId == null) { alert("缺少 run_id，无法生成架构图"); return; }
+// ── 图谱生成入口 (Wave 3, FR-D1): 三型 chip 选择器 + 动态 checkbox，直接
+// 挂在 persisted 之后（不再需要额外点击「生成架构图」才展开）。三型可对同一
+// run 依次生成——简化取舍：展示区只保留"最近一次生成"的结果，更早的生成
+// history 通过下方「历史 RUNS」的产物行回看（每个产物都可查看/下载），不在
+// 这里堆叠多张卡片。 ─────────────────────────────────────────────────────
+function initArchBox() {
   const box = el("archBox");
   box.className = "arch-box show";
-  box.innerHTML = "";
-  const statusWrap = document.createElement("div");
-  statusWrap.className = "arch-status";
-  box.appendChild(statusWrap);
-  if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "生成中…"; }
+  box.innerHTML =
+    '<div class="arch-head">生成图谱</div>' +
+    '<div class="diagram-type-row" id="diagramTypeRow"></div>' +
+    '<label class="diagram-animate-row"><input type="checkbox" id="diagramAnimate" /> 动态（额外生成流光动画 SVG，浏览器内自动播放）</label>' +
+    '<button id="diagramGenBtn" class="diagram-gen-btn">生成图谱</button>' +
+    '<div class="arch-status" id="archStatusWrap"></div>' +
+    '<div id="archResultWrap"></div>';
+
+  const typeRow = el("diagramTypeRow");
+  DIAGRAM_TYPES.forEach((t) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "diagram-type-chip" + (t.key === selectedDiagramType ? " on" : "");
+    chip.textContent = t.label;
+    chip.addEventListener("click", () => {
+      selectedDiagramType = t.key;
+      Array.from(typeRow.children).forEach((c) => c.classList.remove("on"));
+      chip.classList.add("on");
+    });
+    typeRow.appendChild(chip);
+  });
+
+  el("diagramGenBtn").addEventListener("click", () => generateDiagram(currentRunId));
+}
+
+// ── 生成图谱 (Wave 3, FR-D1): POST /api/runs/{id}/diagram {type,animate} →
+// SSE status/attempt/check_report/done/error — same envelope shape as M2's
+// arch-diagram endpoint, now parameterized by type and able to return a third
+// animated_artifact_id alongside svg/png. ────────────────────────────────
+async function generateDiagram(runId) {
+  if (runId == null) { alert("缺少 run_id，无法生成图谱"); return; }
+  const genBtn = el("diagramGenBtn");
+  const animate = el("diagramAnimate").checked;
+  const type = selectedDiagramType;
+  const typeLabel = (DIAGRAM_TYPES.find((t) => t.key === type) || {}).label || type;
+
+  const statusWrap = el("archStatusWrap");
+  statusWrap.innerHTML = "";
+  el("archResultWrap").innerHTML = "";
+  genBtn.disabled = true; genBtn.textContent = "生成中…";
 
   function addLine(text, cls) {
     const d = document.createElement("div");
     d.className = "arch-status-line" + (cls ? " " + cls : "");
     d.textContent = text;
     statusWrap.appendChild(d);
-    box.scrollTop = box.scrollHeight;
+    statusWrap.scrollTop = statusWrap.scrollHeight;
   }
 
   try {
-    const resp = await hzFetch("/api/runs/" + encodeURIComponent(runId) + "/arch-diagram", { method: "POST" });
+    const resp = await hzFetch("/api/runs/" + encodeURIComponent(runId) + "/diagram", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type, animate }),
+    });
     if (!resp.ok || !resp.body) throw new Error("HTTP " + resp.status);
     const reader = resp.body.getReader(); const dec = new TextDecoder(); let buf = "";
     while (true) {
@@ -469,8 +571,9 @@ async function generateArchDiagram(runId, triggerBtn) {
           addLine((ev.passed ? "✓ " : "· ") + "确定性检查 " + (ev.passed ? "全部通过" : (failures.length + " 项未通过，重试中")), ev.passed ? "ok" : "");
           failures.forEach((f) => addLine("  · " + (typeof f === "string" ? f : JSON.stringify(f))));
         } else if (ev.type === "done") {
-          addLine("✓ 架构图已生成：" + (ev.filename || ""), "ok");
-          renderArchResult(box, ev);
+          addLine("✓ 图谱已生成：" + (ev.filename || ""), "ok");
+          renderDiagramResult(ev, typeLabel);
+          loadRuns(); // so 历史 RUNS 的产物行立即能看到新产物
         } else if (ev.type === "error") {
           addLine("✗ 生成失败：" + (ev.message || "未知错误"), "err");
         }
@@ -480,21 +583,68 @@ async function generateArchDiagram(runId, triggerBtn) {
   } catch (e) {
     addLine("✗ 连接失败：" + e.message, "err");
   } finally {
-    if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = "生成架构图"; }
+    genBtn.disabled = false; genBtn.textContent = "生成图谱";
   }
 }
 
-function renderArchResult(box, ev) {
-  const wrap = document.createElement("div");
-  wrap.className = "arch-result";
-  if (ev.svg_artifact_id != null) {
-    const img = document.createElement("img");
-    img.src = "/api/artifacts/" + encodeURIComponent(ev.svg_artifact_id);
-    img.alt = ev.filename || "架构图";
-    wrap.appendChild(img);
+// done → 展示区：类型徽章 + 产物名徽章 + 内联 <img>（静态 svg）+ 有
+// animated_artifact_id 时的「静态/动态」切换钮（动态直接把 <img src> 指向
+// animated svg，SMIL 在浏览器里原生自动播放，不需要额外播放器）+ PNG 下载。
+function renderDiagramResult(ev, typeLabel) {
+  const wrap = el("archResultWrap");
+  wrap.innerHTML = "";
+  const card = document.createElement("div");
+  card.className = "arch-result";
+
+  const badges = document.createElement("div");
+  badges.className = "arch-result-badges";
+  const typeBadge = document.createElement("span");
+  typeBadge.className = "tag";
+  typeBadge.textContent = typeLabel;
+  badges.appendChild(typeBadge);
+  if (ev.filename) {
+    const nameBadge = document.createElement("span");
+    nameBadge.className = "tag";
+    nameBadge.textContent = ev.filename;
+    badges.appendChild(nameBadge);
   }
+  card.appendChild(badges);
+
+  const hasAnimated = ev.animated_artifact_id != null;
+  let showingAnimated = false;
+  let img = null;
+  if (ev.svg_artifact_id != null) {
+    img = document.createElement("img");
+    img.alt = ev.filename || "图谱";
+    img.src = "/api/artifacts/" + encodeURIComponent(ev.svg_artifact_id);
+    card.appendChild(img);
+  }
+  function setImgSrc() {
+    if (!img) return;
+    const id = showingAnimated ? ev.animated_artifact_id : ev.svg_artifact_id;
+    if (id != null) img.src = "/api/artifacts/" + encodeURIComponent(id);
+  }
+
   const actions = document.createElement("div");
   actions.className = "arch-result-actions";
+  if (hasAnimated && img) {
+    const seg = document.createElement("div");
+    seg.className = "diagram-view-seg";
+    const staticBtn = document.createElement("button");
+    staticBtn.type = "button"; staticBtn.textContent = "静态"; staticBtn.className = "on";
+    const animBtn = document.createElement("button");
+    animBtn.type = "button"; animBtn.textContent = "动态";
+    staticBtn.addEventListener("click", () => {
+      showingAnimated = false; setImgSrc();
+      staticBtn.classList.add("on"); animBtn.classList.remove("on");
+    });
+    animBtn.addEventListener("click", () => {
+      showingAnimated = true; setImgSrc();
+      animBtn.classList.add("on"); staticBtn.classList.remove("on");
+    });
+    seg.appendChild(staticBtn); seg.appendChild(animBtn);
+    actions.appendChild(seg);
+  }
   if (ev.png_artifact_id != null) {
     const dl = document.createElement("a");
     dl.textContent = "下载 PNG";
@@ -502,8 +652,8 @@ function renderArchResult(box, ev) {
     dl.setAttribute("download", "");
     actions.appendChild(dl);
   }
-  wrap.appendChild(actions);
-  box.appendChild(wrap);
+  card.appendChild(actions);
+  wrap.appendChild(card);
 }
 
 // ── 转为项目 (M3, FR-A6): idempotent — a second click just navigates ──
@@ -534,6 +684,16 @@ async function convertToProject(runId, btn) {
 // Field mapping verified against the live backend (GET /api/runs):
 // {"runs":[{id, idea_text, status, started_at, finished_at,
 //           artifacts:[{id, type, filename, version, size}]}]}
+//
+// Wave 3, FR-D1: "历史 RUNS 的产物行对 diagram 类同样可查看" — previously
+// this only surfaced ONE artifact per run (the first "doc"-typed one, picked
+// via run.artifacts.find). Now every artifact in run.artifacts gets its own
+// small chip (查看 + 下载, plus 打印/PDF for doc-typed ones only — those
+// export routes are doc-specific). 查看 routes through the same
+// openRunViewer(), which now branches on the response's actual content-type
+// (or a .svg/.png filename) to decide text-vs-image rendering, so this works
+// for diagram artifacts made by the OLD M2 arch-diagram endpoint too — not
+// just new ones from generateDiagram().
 async function loadRuns() {
   const list = el("runsList"), count = el("runsCount");
   try {
@@ -548,13 +708,8 @@ async function loadRuns() {
       const time = run.started_at || run.created_at || run.timestamp || run.time || "";
       const idea = run.idea_text || run.idea || run.goal || run.title || "(无标题)";
       const status = run.status || run.state || "";
-      // artifact id comes from run.artifacts (prefer type "doc"), NOT run.id —
-      // run.id is the run's own id; using it would point 查看/下载 at the wrong resource.
       const artifacts = Array.isArray(run.artifacts) ? run.artifacts : [];
-      const artifact = artifacts.find((a) => a && a.type === "doc") || artifacts[0] || null;
-      const artifactId = (artifact && artifact.id != null) ? artifact.id : null;
-      const filename = (artifact && artifact.filename) ? artifact.filename : "";
-      const rowTitle = idea + (filename ? " · " + filename : "");
+      const rowTitle = idea + (artifacts.length ? " · " + artifacts.length + " 个产物" : "");
       const row = document.createElement("div");
       row.className = "run-row";
       row.innerHTML =
@@ -563,23 +718,49 @@ async function loadRuns() {
         '<span class="st">' + escapeHtml(String(status)) + '</span>' +
         '<span class="act"></span>';
       const act = row.querySelector(".act");
-      if (artifactId != null) {
-        const viewBtn = document.createElement("button");
-        viewBtn.textContent = "查看";
-        viewBtn.addEventListener("click", () => openRunViewer(artifactId, filename));
-        const dlLink = document.createElement("a");
-        dlLink.textContent = "下载";
-        dlLink.href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/download";
-        dlLink.setAttribute("download", "");
-        const printLink = document.createElement("a");
-        printLink.textContent = "打印";
-        printLink.href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/print";
-        printLink.target = "_blank"; printLink.rel = "noopener";
-        const pdfLink = document.createElement("a");
-        pdfLink.textContent = "PDF";
-        pdfLink.href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/pdf";
-        pdfLink.target = "_blank"; pdfLink.rel = "noopener";
-        act.appendChild(viewBtn); act.appendChild(dlLink); act.appendChild(printLink); act.appendChild(pdfLink);
+      if (artifacts.length === 0) {
+        const none = document.createElement("span");
+        none.className = "run-artifact-none";
+        none.textContent = "无产物";
+        act.appendChild(none);
+      } else {
+        artifacts.forEach((a) => {
+          if (!a || a.id == null) return;
+          const isDoc = a.type === "doc";
+          const chip = document.createElement("span");
+          chip.className = "run-artifact-chip";
+
+          const typeTag = document.createElement("span");
+          typeTag.className = "run-artifact-type";
+          typeTag.textContent = a.type ? "[" + a.type + "]" : "";
+          chip.appendChild(typeTag);
+
+          const viewBtn = document.createElement("button");
+          viewBtn.textContent = "查看";
+          viewBtn.addEventListener("click", () => openRunViewer(a.id, a.filename));
+          chip.appendChild(viewBtn);
+
+          const dlLink = document.createElement("a");
+          dlLink.textContent = "下载";
+          dlLink.href = "/api/artifacts/" + encodeURIComponent(a.id) + "/download";
+          dlLink.setAttribute("download", "");
+          chip.appendChild(dlLink);
+
+          if (isDoc) {
+            const printLink = document.createElement("a");
+            printLink.textContent = "打印";
+            printLink.href = "/api/artifacts/" + encodeURIComponent(a.id) + "/print";
+            printLink.target = "_blank"; printLink.rel = "noopener";
+            chip.appendChild(printLink);
+
+            const pdfLink = document.createElement("a");
+            pdfLink.textContent = "PDF";
+            pdfLink.href = "/api/artifacts/" + encodeURIComponent(a.id) + "/pdf";
+            pdfLink.target = "_blank"; pdfLink.rel = "noopener";
+            chip.appendChild(pdfLink);
+          }
+          act.appendChild(chip);
+        });
       }
       list.appendChild(row);
     });
@@ -588,8 +769,14 @@ async function loadRuns() {
   }
 }
 
+// Branches on the ACTUAL response content-type (falling back to a .svg/.png
+// filename sniff) rather than trusting a passed-in "type" string — this way
+// it works uniformly for doc artifacts, new diagram artifacts (svg/png/
+// animated-svg from generateDiagram), and any pre-existing M2 arch-diagram
+// artifacts, without needing to hardcode every backend type-enum spelling.
 async function openRunViewer(artifactId, filename) {
   el("runModalTitle").textContent = (filename || "产物") + " · 加载中…";
+  el("runModalBody").innerHTML = "";
   el("runModalBody").textContent = "加载中…";
   el("runModalDownload").href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/download";
   el("runModalOverlay").style.display = "flex";
@@ -597,6 +784,17 @@ async function openRunViewer(artifactId, filename) {
     const r = await hzFetch("/api/artifacts/" + encodeURIComponent(artifactId));
     if (!r.ok) throw new Error("HTTP " + r.status);
     const ct = r.headers.get("content-type") || "";
+    el("runModalTitle").textContent = filename || ("产物 #" + artifactId);
+    if (ct.indexOf("image") >= 0 || /\.(svg|png)$/i.test(filename || "")) {
+      const body = el("runModalBody");
+      body.innerHTML = "";
+      const img = document.createElement("img");
+      img.className = "run-modal-img";
+      img.src = "/api/artifacts/" + encodeURIComponent(artifactId);
+      img.alt = filename || "图谱";
+      body.appendChild(img);
+      return;
+    }
     let text;
     if (ct.indexOf("json") >= 0) {
       const j = await r.json();
@@ -604,7 +802,6 @@ async function openRunViewer(artifactId, filename) {
     } else {
       text = await r.text();
     }
-    el("runModalTitle").textContent = filename || ("产物 #" + artifactId);
     renderMarkdownLite(el("runModalBody"), text);
   } catch (e) {
     el("runModalTitle").textContent = filename || "产物";
@@ -691,6 +888,9 @@ function renderMermaidBlock(container, code) {
     const result = window.mermaid.render(id, code);
     // mermaid v10+ returns a Promise<{svg}>; guard defensively in case a
     // differently-built bundle returns synchronously or via callback.
+    // innerHTML sink 安全性（P2-1）：out.svg 是 mermaid 在 securityLevel
+    // "strict" 下生成的——label 文本已被 sanitize、click 绑定被禁——这是该
+    // sink 能安全用 innerHTML 的前提（见 applyMermaidTheme 的 initialize）。
     if (result && typeof result.then === "function") {
       result.then((out) => { wrap.innerHTML = out.svg; }).catch(() => showMermaidFallback(wrap, code));
     } else if (result && result.svg) {

@@ -122,7 +122,7 @@ function MkNewVersionModal({ agent, onClose, onSubmitted }) {
 }
 
 // ─── AGENT 市场 card ────────────────────────────────────────────────────────
-function MkAgentCard({ agent, canManage, onNewVersion, onPublish }) {
+function MkAgentCard({ agent, canManage, onNewVersion, onPublish, onViewFile }) {
   const [historyOpen, setHistoryOpen] = useStateMK(false);
   const pub = agent.published_version;
   const versions = Array.isArray(agent.versions) ? agent.versions : [];
@@ -157,6 +157,15 @@ function MkAgentCard({ agent, canManage, onNewVersion, onPublish }) {
               {canManage && v.status === 'draft' && (
                 <button className="mk-history-publish" onClick={() => onPublish(v, agent)}>发布</button>
               )}
+              {/* 联合追加：查看该版本的关键 md 快照（has_files 来自 GET /api/market
+                  的 versions[] 增量字段）。draft 行同样显示入口——后端按权限决定
+                  404 与否，前端如实 toast，不在这里预判。 */}
+              {v.has_files && (
+                <span className="mk-history-files">
+                  <button className="mk-history-file-btn" onClick={() => onViewFile(agent, v, 'agent_md', 'Agent.md')}>Agent.md</button>
+                  <button className="mk-history-file-btn" onClick={() => onViewFile(agent, v, 'memory_md', 'Memory.md')}>Memory.md</button>
+                </span>
+              )}
             </div>
           ))}
         </div>
@@ -188,6 +197,29 @@ function MkListingCard({ listing, canOrder, onOrder, onTrial }) {
   );
 }
 
+// ─── 版本文件查看器（联合追加：Market 版本历史可看该版本 Agent.md/Memory.md
+// 快照）。GET /api/agent-versions/{vid}/file/{agent_md|memory_md} → text/plain
+// 原文；404 = 无快照/无权 → 调用方 toast、不开窗。复用 .proj-modal-* 壳 +
+// MdLite（与 ConsoleMonitor/SkillLibrary 的查看器同一套语言，双主题天然继承）。
+// ESC 由 MarketView 的 effect 处理（本库 modal 不自监听 document 的既有约定）。
+function MkVersionFileModal({ viewer, onClose }) {
+  if (!viewer) return null;
+  return (
+    <div className="proj-modal-overlay" onClick={onClose}>
+      <div className="proj-modal mk-file-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="proj-modal-head">
+          <span className="proj-modal-title">{viewer.agentName} · v{viewer.version} · {viewer.fileLabel}</span>
+          <div className="proj-modal-spacer" />
+          <button className="proj-modal-close" onClick={onClose} aria-label="关闭">✕</button>
+        </div>
+        <div className="proj-modal-body">
+          {viewer.loading ? <div className="proj-modal-empty">加载中…</div> : <MdLite text={viewer.text} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── main view ──────────────────────────────────────────────────────────────
 function MarketView({ me, authVersion, onNavigate }) {
   const [market, setMarket] = useStateMK(null);
@@ -198,6 +230,11 @@ function MarketView({ me, authVersion, onNavigate }) {
   const [ordersError, setOrdersError] = useStateMK(null);
   const [loaded, setLoaded] = useStateMK(false);
   const [newVersionAgent, setNewVersionAgent] = useStateMK(null);
+  const [fileViewer, setFileViewer] = useStateMK(null); // {agentName, version, fileLabel, text, loading}
+  // P2-5 竞态防护（与 skill-library.jsx openVersionContent 同修）：记录"当前
+  // 想看的目标"。目标键 = 版本 id + 文件名——同一版本的 Agent.md / Memory.md
+  // 也是两个不同目标，连点它们同样会竞态。
+  const fileTargetRef = useRefMK(null);
   const [toast, setToast] = useStateMK({ text: '', visible: false });
   const toastTimerRef = useRefMK(null);
 
@@ -207,6 +244,14 @@ function MarketView({ me, authVersion, onNavigate }) {
     toastTimerRef.current = setTimeout(() => setToast((t) => ({ ...t, visible: false })), 3000);
   }
   useEffectMK(() => () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); }, []);
+
+  // 版本文件查看器的 ESC（modal 自身不监听 document，宿主统一处理）
+  useEffectMK(() => {
+    if (!fileViewer) return undefined;
+    const onEsc = (e) => { if (e.key === 'Escape') setFileViewer(null); };
+    document.addEventListener('keydown', onEsc);
+    return () => document.removeEventListener('keydown', onEsc);
+  }, [fileViewer]);
 
   const refresh = useCallbackMK(async () => {
     const jsonOrThrow = async (r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
@@ -246,6 +291,32 @@ function MarketView({ me, authVersion, onNavigate }) {
       showToast(`已发布「${agent.name}」v${v.version}`);
       refresh();
     } catch (e) { showToast('发布失败：网络错误'); }
+  }
+
+  // 联合追加：拉取该版本的 md 快照原文。404（无快照或无权，draft 尤其常见）
+  // → toast「该版本无内容快照」并收起窗口，不硬渲染空内容。
+  // P2-5 竞态防护：快速连点两个版本（或同版本的两个文件）时，先点的慢响应
+  // 可能在后点的窗口打开后才回来，直接 set 会用旧内容覆盖新窗（错误分支同理
+  // 会错误地关掉新窗）。请求发起时记下目标键，每个异步边界后核对目标未变才生效。
+  async function handleViewFile(agent, v, fileKey, fileLabel) {
+    if (v.id == null) { showToast('缺少版本 ID，无法查看'); return; }
+    const target = `${v.id}:${fileKey}`;
+    fileTargetRef.current = target;
+    setFileViewer({ agentName: agent.name, version: v.version, fileLabel, text: '', loading: true });
+    const isCurrent = () => fileTargetRef.current === target;
+    try {
+      const resp = await hzFetch(`/api/agent-versions/${encodeURIComponent(v.id)}/file/${fileKey}`);
+      if (!isCurrent()) return; // 过期响应——用户已切去看别的版本/文件
+      if (resp.status === 404) { setFileViewer(null); showToast('该版本无内容快照'); return; }
+      if (!resp.ok) { setFileViewer(null); showToast('加载失败：HTTP ' + resp.status); return; }
+      const text = await resp.text();
+      if (!isCurrent()) return;
+      setFileViewer((fv) => (fv ? { ...fv, text, loading: false } : fv));
+    } catch (e) {
+      if (!isCurrent()) return;
+      setFileViewer(null);
+      showToast('加载失败：网络错误');
+    }
   }
 
   async function handleOrder(listing) {
@@ -303,7 +374,8 @@ function MarketView({ me, authVersion, onNavigate }) {
             <div className="mk-grid">
               {agents.map((a) => (
                 <MkAgentCard key={a.id} agent={a} canManage={canManage}
-                             onNewVersion={setNewVersionAgent} onPublish={handlePublish} />
+                             onNewVersion={setNewVersionAgent} onPublish={handlePublish}
+                             onViewFile={handleViewFile} />
               ))}
             </div>
           )}
@@ -400,6 +472,7 @@ function MarketView({ me, authVersion, onNavigate }) {
           }}
         />
       )}
+      <MkVersionFileModal viewer={fileViewer} onClose={() => setFileViewer(null)} />
       {toast.visible && <div className="av-toast">{toast.text}</div>}
     </div>
   );

@@ -144,7 +144,7 @@ function StatusPill({ status }) {
 // .av-modal-* — those depend on --av-overlay/--fable/--sonnet, which are only
 // defined scoped under .agents-view (see style.css) and would silently
 // resolve to nothing outside that subtree.
-function ProjectDetailModal({ detail, onClose }) {
+function ProjectDetailModal({ detail, onClose, onOpenArtifact }) {
   if (!detail) return null;
   const { loading, error, project, runs } = detail;
   const owner = project ? pvOwner(project.owner) : null;
@@ -184,7 +184,10 @@ function ProjectDetailModal({ detail, onClose }) {
                         <div className="proj-modal-artifact" key={a.id}>
                           <span className="fn">{a.filename || a.type}</span>
                           <span className="ver">{a.version != null ? 'v' + a.version : ''}</span>
-                          <a target="_blank" rel="noopener" href={`/api/artifacts/${encodeURIComponent(a.id)}`}>查看</a>
+                          {/* 联合追加：查看改为共享产物查看器 modal（HzArtifactModal，
+                              components.jsx）——原 target=_blank 直开 /api/artifacts/{id}
+                              会跳走，且 png/svg 之外的类型可能被浏览器当文本渲染。 */}
+                          <button type="button" className="proj-modal-artifact-view" onClick={() => onOpenArtifact?.(a)}>查看</button>
                           <a download href={`/api/artifacts/${encodeURIComponent(a.id)}/download`}>下载</a>
                         </div>
                       ))}
@@ -206,13 +209,22 @@ function ProjectsView({ projects = [], projectsLoaded = false, projectsError = n
   const [filter, setFilter] = usePV('all');
   const [query, setQuery] = usePV('');
   const [detail, setDetail] = usePV(null); // { id, loading, error, project, runs }
+  // 联合追加：项目详情里点「查看」打开的产物（共享 HzArtifactModal）。状态提到
+  // 本层而非塞进 ProjectDetailModal，是为了让下面这一个 ESC 监听按"先关查看器、
+  // 再关详情"的层级处理——查看器 modal 自身不监听 document（见 HzArtifactModal
+  // 头注），避免同一次 ESC 把两层一起关掉。
+  const [artifactView, setArtifactView] = usePV(null);
 
   useEV(() => {
-    if (!detail) return undefined;
-    const onEsc = (e) => { if (e.key === 'Escape') setDetail(null); };
+    if (!detail && !artifactView) return undefined;
+    const onEsc = (e) => {
+      if (e.key !== 'Escape') return;
+      if (artifactView) { setArtifactView(null); return; }
+      setDetail(null);
+    };
     document.addEventListener('keydown', onEsc);
     return () => document.removeEventListener('keydown', onEsc);
-  }, [detail]);
+  }, [detail, artifactView]);
 
   async function openDetail(id) {
     setDetail({ id, loading: true, error: null, project: null, runs: [] });
@@ -379,7 +391,8 @@ function ProjectsView({ projects = [], projectsLoaded = false, projectsError = n
         )}
       </div>
 
-      <ProjectDetailModal detail={detail} onClose={() => setDetail(null)} />
+      <ProjectDetailModal detail={detail} onClose={() => setDetail(null)} onOpenArtifact={setArtifactView} />
+      <HzArtifactModal artifact={artifactView} onClose={() => setArtifactView(null)} />
     </div>
   );
 }

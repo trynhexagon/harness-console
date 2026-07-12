@@ -498,6 +498,10 @@ button { font-family: inherit; }
 .proj-modal-artifact .ver { font-family: var(--font-mono); font-size: 10px; color: var(--muted); flex: none; }
 .proj-modal-artifact a { flex: none; color: var(--accent); text-decoration: none; font-size: 11px; }
 .proj-modal-artifact a:hover { text-decoration: underline; }
+/* 联合追加：查看改为按钮（打开共享产物查看器 HzArtifactModal），视觉与旁边
+   的下载链接一致。 */
+.proj-modal-artifact .proj-modal-artifact-view { flex: none; border: 0; background: transparent; padding: 0; color: var(--accent); font-size: 11px; cursor: pointer; font-family: inherit; }
+.proj-modal-artifact .proj-modal-artifact-view:hover { text-decoration: underline; }
 
 /* Library + Settings placeholders */
 .placeholder-view {
@@ -1042,11 +1046,23 @@ button { font-family: inherit; }
 .tn-role-badge.viewer { color: var(--ink-3); border-color: var(--line-2); background: var(--line); }
 
 /* ── Shared small-modal shell (T2 login/register, T3 new-version) ───
-   Deliberately its own tokens, not .av-modal-*/.proj-modal-* — Header and
+   Deliberately its own tokens, not .av-modal-* or .proj-modal-* — Header and
    MarketView both render outside .agents-view, so --av-overlay/--fable are
    out of scope there (see the .agents-view CSS-variable-scoping note further
    down this file); .proj-modal-* is a plausible reuse candidate (no scoped
-   vars) but naming it "proj" from Header/Market would be confusing. */
+   vars) but naming it "proj" from Header/Market would be confusing.
+   (Wave 3 fix: this comment previously joined two wildcard-prefix class
+   references with a bare slash, which — read as plain characters, asterisk
+   immediately followed by slash — is exactly the two-character token that
+   ends a CSS comment. That accidental early close silently dropped every
+   CSS rule from here to end of file: the old Console three-pane rules
+   (harmless, unused post-Wave-3) but also the Agents view and Market view
+   card/modal rules — both "already delivered" views were silently running
+   unstyled. Confirmed present in git HEAD before this wave started, so not
+   introduced here; fixed anyway since Wave 3's own new CSS block sits after
+   it and would have inherited the same fate — see the task report for
+   detail. Lesson applied throughout this file from here on: never write a
+   wildcard class prefix immediately before a slash.) */
 .hz-modal-overlay {
   position: fixed; inset: 0; background: rgba(20,18,15,0.45); display: flex;
   align-items: center; justify-content: center; z-index: 80; padding: 30px;
@@ -2191,3 +2207,232 @@ button { font-family: inherit; }
 
 /* -- live.html quick-entry card reuses .agents-view tokens by class name only;
       backend/static/live.html defines its own minimal styles inline (separate document). -- */
+
+/* ══════════════════════════════════════════════════════════════════════
+   Wave 3 (2026-07-12, Doc D) — graph generation upgrade lives entirely in
+   backend/static/live.html's own inline <style> (separate document, not this
+   file). The two blocks below are this file's share: Console Monitor (FR-D2)
+   and Skill Library real-data rewrite (FR-D3/D4). Both intentionally leave
+   their predecessor CSS in place rather than deleting it (.rail, .agent-card,
+   .wf-*, .chat-*, .msg, .typing, .insp-*, .mem-*, .skill-* for the retired
+   Console three-pane demo; .sk-* for the retired Skill Library master-detail
+   layout) — same "commented-out-not-deleted, grep-confirmed zero consumers" spirit
+   data.js already established for its own retired mocks, just left as inert
+   unused rules here since there's no code path left that can apply them.
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── Shared line-based markdown renderer (MdLite, components.jsx) ─────────
+   Used by ConsoleMonitor's artifact modal (doc-type artifacts) and
+   SkillLibraryView's detail drawer (content_md). Deliberately unscoped (no
+   dependency on --av-overlay/--fable-style scoped vars) so both call sites —
+   one inside .console-monitor, one inside a .proj-modal-overlay portal —
+   render identically regardless of ancestor. ─────────────────────────────── */
+.md-lite { font-family: var(--font-mono); font-size: 11.5px; line-height: 1.85; color: var(--ink-3); }
+.md-lite .md-ln { white-space: pre-wrap; word-break: break-word; min-height: 1em; }
+.md-lite .md-ln.rule { border-top: 1px solid var(--line); margin: 8px 0; height: 0; }
+.md-lite .md-ln.h1 { color: var(--ink); font-weight: 700; font-size: 14px; margin: 10px 0 4px; font-family: var(--font-sans); }
+.md-lite .md-ln.h2 { color: var(--accent); font-weight: 700; font-size: 12.5px; margin: 8px 0 4px; font-family: var(--font-sans); }
+.md-lite .md-ln.h3 { color: var(--ink); font-weight: 700; margin: 6px 0 2px; font-family: var(--font-sans); }
+.md-lite .md-ln.li { padding-left: 14px; position: relative; }
+.md-lite .md-ln.li::before { content: "\2013"; position: absolute; left: 0; color: var(--muted); }
+.md-lite .md-ln.kv { color: var(--muted); }
+
+/* ── T2 (FR-D2): Console Monitor — RUNS 时间线 | 产物 FEED | 动态 & 用量.
+   Reuses .kpi, .av-fetch-warn, .av-toast, .proj-modal-*, .av-modal-download-btn
+   (all unscoped, already cross-file-shared per those files' own comments)
+   for card language continuity; only genuinely new pieces get cm-. ──────── */
+.console-monitor { height: 100%; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); }
+.cm-fetch-warn { margin: 12px 16px 0; }
+.cm-grid {
+  flex: 1; min-height: 0;
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 0.95fr;
+  gap: 1px;
+  background: var(--line);
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 1080px) { .cm-grid { grid-template-columns: 1fr; overflow-y: auto; } }
+.cm-col { background: var(--bg); min-height: 0; overflow-y: auto; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 8px; }
+.cm-col::-webkit-scrollbar { width: 8px; }
+.cm-col::-webkit-scrollbar-thumb { background: var(--line-3); border-radius: 4px; }
+.cm-col-head {
+  font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--muted); margin: 2px 0 4px;
+}
+.cm-usage-head { margin-top: 14px; }
+.cm-empty { text-align: center; color: var(--ink-3); font-size: 12px; padding: 20px 8px; }
+.cm-empty a { color: var(--accent); }
+
+.cm-running-card {
+  display: flex; align-items: flex-start; gap: 10px;
+  border: 1px solid var(--accent-line); background: var(--accent-soft);
+  border-radius: 10px; padding: 11px 13px; margin-bottom: 4px;
+}
+.cm-running-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+  margin-top: 4px; flex: none; animation: pulse 1.4s ease-in-out infinite;
+}
+.cm-running-body { min-width: 0; flex: 1; }
+.cm-running-idea { font-size: 12.5px; font-weight: 500; color: var(--ink); line-height: 1.5; word-break: break-word; }
+.cm-running-meta { display: flex; gap: 12px; margin-top: 4px; font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); }
+.cm-elapsed { font-variant-numeric: tabular-nums; }
+
+.cm-run-list { display: flex; flex-direction: column; }
+.cm-run-row {
+  display: flex; align-items: center; gap: 8px; padding: 7px 2px;
+  border-bottom: 1px solid var(--line); font-size: 12px;
+}
+.cm-run-row:last-child { border-bottom: 0; }
+.cm-run-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line-3); flex: none; }
+.cm-run-dot.done { background: var(--green); }
+.cm-run-dot.running { background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+.cm-run-dot.failed { background: var(--red); }
+.cm-run-idea { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.cm-run-status { flex: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); }
+.cm-run-status.done { color: var(--green); }
+.cm-run-status.failed { color: var(--red); }
+.cm-run-status.running { color: var(--accent); }
+.cm-run-time { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--muted); width: 64px; text-align: right; }
+
+.cm-artifact-list { display: flex; flex-direction: column; }
+.cm-artifact-row {
+  display: flex; align-items: center; gap: 9px; padding: 8px 2px;
+  border-bottom: 1px solid var(--line); font-size: 12px; cursor: pointer;
+}
+.cm-artifact-row:last-child { border-bottom: 0; }
+.cm-artifact-row:hover .cm-artifact-name { color: var(--accent); }
+.cm-artifact-type-badge {
+  font-family: var(--font-mono); font-size: 9px; font-weight: 700; padding: 2px 7px;
+  border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink-3); flex: none; white-space: nowrap;
+}
+.cm-artifact-type-badge.doc { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+.cm-artifact-type-badge.diagram { color: oklch(0.55 0.16 300); border-color: oklch(0.55 0.16 300); background: oklch(0.55 0.16 300 / 0.1); }
+[data-theme="dark"] .cm-artifact-type-badge.diagram { color: oklch(0.76 0.13 300); border-color: oklch(0.76 0.13 300); }
+.cm-artifact-type-badge.pdf { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.cm-artifact-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--ink-2); transition: color 0.1s; }
+.cm-artifact-time { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+
+.cm-audit-list { display: flex; flex-direction: column; }
+.cm-audit-row { display: flex; align-items: baseline; gap: 8px; padding: 6px 2px; border-bottom: 1px dashed var(--line); font-size: 11.5px; flex-wrap: wrap; }
+.cm-audit-row:last-child { border-bottom: 0; }
+.cm-audit-action { flex: none; font-weight: 600; color: var(--ink-2); }
+.cm-audit-summary { flex: 1; min-width: 80px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-audit-time { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+
+.cm-usage-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.cm-usage-grid .kpi { padding: 10px 12px; }
+.cm-usage-grid .kpi-val { font-size: 17px; }
+
+.cm-artifact-modal { width: 640px; }
+/* deliberate literal white (not themed) — same rationale as backend/static/
+   live.html's .arch-result img / .run-modal-img: diagram SVGs render
+   server-side assuming a white canvas, so a fixed white backing plate keeps
+   dark-colored strokes/text visible instead of vanishing on a dark panel. */
+.cm-modal-img { max-width: 100%; border-radius: 6px; background: #fff; display: block; margin: 0 auto; }
+
+/* ── T3 (FR-D3/D4): Skill Library — card grid + detail modal + evolve panel.
+   Reuses .proj-view/.proj-head/.proj-toolbar/.proj-filter-group/.proj-search/
+   .proj-empty/.av-fetch-warn/.av-toast/.hz-error/.proj-modal-* for page
+   chrome/shell — only genuinely new pieces get sl-/skd- prefixes. ───────── */
+.sl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; padding: 0 32px 32px; }
+.sl-card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 15px 16px;
+  display: flex; flex-direction: column; gap: 8px; cursor: pointer; transition: border-color 0.15s, transform 0.15s;
+  text-align: left; font: inherit; color: inherit;
+}
+.sl-card:hover { border-color: var(--line-3); transform: translateY(-2px); }
+.sl-card-row { display: flex; align-items: center; gap: 8px; }
+.sl-card-name { font-size: 14px; font-weight: 700; color: var(--ink); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl-kind-badge { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid; flex: none; white-space: nowrap; }
+.sl-kind-badge.diagram { color: oklch(0.55 0.16 300); border-color: oklch(0.55 0.16 300); background: oklch(0.55 0.16 300 / 0.1); }
+[data-theme="dark"] .sl-kind-badge.diagram { color: oklch(0.76 0.13 300); border-color: oklch(0.76 0.13 300); }
+.sl-kind-badge.doc { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+.sl-kind-badge.demo { color: var(--muted); border-color: var(--line-2); background: var(--line); }
+.sl-card-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); }
+.sl-ver { color: var(--ink-2); font-weight: 600; }
+.sl-demo-chip { font-size: 9px; font-weight: 700; color: var(--muted); border: 1px dashed var(--line-2); padding: 1px 6px; border-radius: 999px; }
+.sl-status-chip { color: var(--muted); text-transform: uppercase; }
+.sl-card-desc { font-size: 12px; color: var(--ink-3); line-height: 1.6; flex: 1; min-height: 32px; }
+.sl-card-foot { display: flex; gap: 14px; font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 8px; }
+.sl-count { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
+
+.skd-modal { width: 720px; max-height: 86vh; }
+.skd-body { display: flex; flex-direction: column; gap: 4px; }
+.skd-desc { font-size: 12.5px; color: var(--ink-3); line-height: 1.6; padding-bottom: 12px; border-bottom: 1px dashed var(--line); margin-bottom: 6px; }
+.skd-md-wrap { border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: 12px 14px; max-height: 260px; overflow-y: auto; margin-bottom: 16px; }
+.skd-empty-line { font-size: 11.5px; color: var(--muted); padding: 6px 0; }
+
+.skd-version-list, .skd-evo-list { border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); overflow: hidden; margin-bottom: 16px; }
+.skd-version-row, .skd-evo-row { display: flex; align-items: center; gap: 9px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 11.5px; flex-wrap: wrap; }
+.skd-version-row:last-child, .skd-evo-row:last-child { border-bottom: 0; }
+.skd-ver { font-family: var(--font-mono); color: var(--ink-2); font-weight: 600; flex: none; width: 52px; }
+.skd-version-status { font-family: var(--font-mono); font-size: 9px; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid; flex: none; }
+.skd-version-status.draft { color: var(--muted); border-color: var(--line-2); background: var(--line); }
+.skd-version-status.published { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+.skd-version-status.deprecated { color: var(--ink-3); border-color: var(--line-2); background: transparent; text-decoration: line-through; }
+.skd-version-changelog { flex: 1; min-width: 100px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skd-version-time { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+
+.skd-decision-badge { font-family: var(--font-mono); font-size: 9px; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid; flex: none; }
+.skd-decision-badge.pending { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.skd-decision-badge.published { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+.skd-decision-badge.discarded { color: var(--muted); border-color: var(--line-2); background: var(--line); }
+.skd-evo-summary { flex: 1; min-width: 100px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skd-evo-time { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+
+/* 联合验收缺口 2：进化历史 pending 行的行内裁定按钮（发布 = accent 描边，
+   放弃 = 中性描边）。仅 Admin, Engineer（hzCan 'evolve_skill'）时渲染，
+   Viewer, Reviewer 整组不出现。视觉基准对齐 .mk-history-publish 的行内
+   小按钮尺寸。.skd-version-view-btn（版本历史 [查看内容]，联合追加）与
+   .mk-history-file-btn（Market 版本历史 [Agent.md][Memory.md]，联合追加）
+   共用同一套中性小按钮样式。 */
+.skd-evo-row-actions { display: flex; gap: 6px; flex: none; }
+.skd-evo-row-btn, .skd-version-view-btn, .mk-history-file-btn {
+  font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; padding: 2px 9px;
+  border-radius: 6px; border: 1px solid var(--line-2); background: transparent;
+  color: var(--ink-3); cursor: pointer; flex: none;
+}
+.skd-evo-row-btn:hover, .skd-version-view-btn:hover, .mk-history-file-btn:hover { color: var(--ink); border-color: var(--line-3); }
+.skd-evo-row-btn.primary { color: var(--accent); border-color: var(--accent); }
+.skd-evo-row-btn.primary:hover { background: var(--accent-soft); }
+.mk-history-files { display: inline-flex; gap: 5px; flex: none; }
+
+/* 联合追加的三个内容查看器 modal 宽度（Market 版本 md 快照 / Skill 版本
+   content_md / 共享产物查看器沿用 .cm-artifact-modal 的 640px 不另设）。 */
+.mk-file-modal { width: 680px; }
+.skd-version-content-modal { width: 680px; }
+
+.skd-evolve-zone { padding-top: 4px; }
+.skd-noperm { font-size: 11.5px; color: var(--muted); border: 1px dashed var(--line-2); border-radius: 8px; padding: 10px 12px; text-align: center; }
+
+.skd-evolve-panel { display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--line-2); border-radius: 10px; padding: 14px 16px; background: var(--panel-2); }
+.skd-evolve-status-list { display: flex; flex-direction: column; gap: 4px; }
+.skd-evolve-status-line { display: flex; gap: 8px; font-size: 11.5px; color: var(--ink-2); align-items: baseline; }
+.skd-evolve-step-idx { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent-line); background: var(--accent-soft); padding: 1px 7px; border-radius: 999px; flex: none; }
+.skd-evolve-draft-pre { margin: 0; max-height: 160px; overflow: auto; font-family: var(--font-mono); font-size: 11px; line-height: 1.7; color: var(--ink-2); white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.skd-evolve-exp-line { display: flex; gap: 7px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); line-height: 1.8; }
+.skd-evolve-exp-line .mark { width: 12px; flex: none; color: var(--ink-3); }
+.skd-evolve-exp-line.ok .mark { color: var(--green); }
+.skd-evolve-exp-line.bad .mark { color: var(--red); }
+
+.skd-report-card { border: 1px solid var(--accent-line); border-radius: 10px; padding: 12px 14px; background: var(--accent-soft); display: flex; flex-direction: column; gap: 8px; }
+.skd-report-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.skd-report-table th { text-align: left; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.skd-report-table td { padding: 5px 8px; border-bottom: 1px dashed var(--line); color: var(--ink-2); font-family: var(--font-mono); }
+.skd-report-table tr:last-child td { border-bottom: 0; }
+.skd-report-samples { font-size: 11px; color: var(--ink-3); }
+.skd-suggestion-badge { align-self: flex-start; font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--green); color: var(--green); background: var(--green-soft); }
+.skd-suggestion-badge.discard { border-color: var(--red); color: var(--red); background: oklch(0.55 0.18 25 / 0.08); }
+.skd-suggestion-badge.inconclusive { border-color: var(--line-2); color: var(--ink-3); background: var(--line); }
+.skd-report-note { font-size: 11px; color: var(--ink-3); line-height: 1.6; border-top: 1px dashed var(--line-2); padding-top: 8px; }
+
+.skd-decide-actions { display: flex; justify-content: flex-end; gap: 9px; }
+.skd-evolve-running-hint { font-size: 11px; color: var(--muted); text-align: center; }
+
+/* 评审修复 P1-2（前端半）：裁定/进化按钮 in-flight 禁用态的可见样式 —
+   busy 逻辑在 skill-library.jsx，此处只补视觉（原 .hdr-btn / .skd-evo-row-btn
+   无 :disabled 规则，禁用后看起来仍可点）。 */
+.hdr-btn:disabled, .skd-evo-row-btn:disabled, .skd-version-view-btn:disabled {
+  opacity: 0.45; cursor: not-allowed;
+}
+.hdr-btn:disabled:hover, .skd-evo-row-btn:disabled:hover { background: transparent; color: var(--ink-3); border-color: var(--line-2); }
