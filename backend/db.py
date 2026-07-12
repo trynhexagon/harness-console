@@ -154,15 +154,26 @@ _WAL_CONVERSION_BLOCKED_MSG = (
 )
 
 
+def now() -> datetime:
+    """Aware local time — honestly follows the system timezone (the
+    container's `TZ` env, see docker-compose.yml). Single source for every
+    persisted timestamp / display label / timestamped filename.
+
+    时区 bug 修复（2026-07-12 验收发现）：M1 原实现是
+    `datetime.now().strftime(...) + "+08:00"` —— 本地墙钟时间硬拼一个
+    `+08:00` 后缀（照搬设计原型的 fmtNow 写法）。容器默认无 TZ 时
+    `datetime.now()` 是 UTC 墙钟，于是 UTC 时刻被错标成 +08:00，前端正确
+    解析后显示"8 小时前"。改为 `astimezone()`：容器设了 TZ=Asia/Shanghai
+    就输出真 +08:00，没设就输出 +00:00 —— 永不假标。"""
+    return datetime.now().astimezone()
+
+
 def now_iso() -> str:
-    """Local wall-clock time tagged +08:00 — matches the design prototype's
-    own `fmtNow`/`created` convention (a literal suffix, not a real tz
-    conversion; ported as-is for output fidelity)."""
-    return datetime.now().strftime("%Y-%m-%dT%H:%M:%S") + "+08:00"
+    return now().isoformat(timespec="seconds")
 
 
 def now_label() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M")
+    return now().strftime("%Y-%m-%d %H:%M")
 
 
 def get_conn() -> sqlite3.Connection:
@@ -579,3 +590,94 @@ def list_artifacts_for_run(run_id: int) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT * FROM artifact WHERE run_id=? ORDER BY id ASC", (run_id,)
     ).fetchall()
+
+
+# --------------------------------------------------------------------------
+# Project queries (FR-A6 — 需求转化为项目)
+# --------------------------------------------------------------------------
+
+def insert_project(*, tenant_id: int, name: str, status: str, owner_id: Optional[int]) -> int:
+    conn = get_conn()
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO project (tenant_id, name, status, owner_id, created_at) VALUES (?,?,?,?,?)",
+            (tenant_id, name, status, owner_id, now_iso()),
+        )
+        return cur.lastrowid
+
+
+def get_project(project_id: int) -> Optional[sqlite3.Row]:
+    conn = get_conn()
+    return conn.execute("SELECT * FROM project WHERE id=?", (project_id,)).fetchone()
+
+
+def list_projects() -> list[sqlite3.Row]:
+    """倒序（Doc B FR-A6 AC: GET /api/projects 倒序）。"""
+    conn = get_conn()
+    return conn.execute("SELECT * FROM project ORDER BY id DESC").fetchall()
+
+
+def set_run_project(run_id: int, project_id: int) -> None:
+    conn = get_conn()
+    with conn:
+        conn.execute("UPDATE pipeline_run SET project_id=? WHERE id=?", (project_id, run_id))
+
+
+def list_runs_for_project(project_id: int) -> list[sqlite3.Row]:
+    conn = get_conn()
+    return conn.execute(
+        "SELECT * FROM pipeline_run WHERE project_id=? ORDER BY id DESC", (project_id,)
+    ).fetchall()
+
+
+def count_artifacts_for_runs(run_ids: list[int]) -> int:
+    if not run_ids:
+        return 0
+    conn = get_conn()
+    placeholders = ",".join("?" for _ in run_ids)
+    row = conn.execute(
+        f"SELECT COUNT(*) AS n FROM artifact WHERE run_id IN ({placeholders})", run_ids
+    ).fetchone()
+    return row["n"]
+
+
+# --------------------------------------------------------------------------
+# Dashboard aggregate queries (FR-A6 §GET /api/dashboard)
+# --------------------------------------------------------------------------
+
+def count_artifacts() -> int:
+    conn = get_conn()
+    return conn.execute("SELECT COUNT(*) AS n FROM artifact").fetchone()["n"]
+
+
+def avg_run_duration_seconds() -> Optional[float]:
+    """Average seconds between started_at/finished_at over finished runs.
+    Both columns are `now_iso()` strings — aware ISO-8601 with the real
+    system-tz offset since the 2026-07-12 timezone fix (see `now()`);
+    `datetime.fromisoformat` parses the offset on 3.12 and aware-aware
+    subtraction is offset-safe. Rows written by the same process version
+    have matching offset styles on both columns, so mixed naive/aware
+    subtraction (TypeError) can't occur within one row; a malformed row is
+    skipped rather than sinking the whole aggregate."""
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT started_at, finished_at FROM pipeline_run WHERE finished_at IS NOT NULL"
+    ).fetchall()
+    if not rows:
+        return None
+    total = 0.0
+    n = 0
+    for r in rows:
+        try:
+            start = datetime.fromisoformat(r["started_at"])
+            end = datetime.fromisoformat(r["finished_at"])
+            total += (end - start).total_seconds()
+        except (ValueError, TypeError):
+            continue
+        n += 1
+    return (total / n) if n else None
+
+
+def list_recent_runs(limit: int = 5) -> list[sqlite3.Row]:
+    conn = get_conn()
+    return conn.execute("SELECT * FROM pipeline_run ORDER BY id DESC LIMIT ?", (limit,)).fetchall()

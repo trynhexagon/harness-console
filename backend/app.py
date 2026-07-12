@@ -19,10 +19,13 @@ import os
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 
-from . import agents_service, db
+from . import agents_service, artifact_util, db, diagram_service, media_types, projects_service
+from . import md_render, pdf_export, print_export
 from .deepseek_client import BASE_URL, MODEL, stream_chat
 from .pipeline import FAKE_STAGE_ANSWERS, STAGES, build_document
 
@@ -52,6 +55,11 @@ def _content_disposition(filename: str) -> str:
 
 def _read_text(path: str) -> str:
     with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def _read_bytes(path: str) -> bytes:
+    with open(path, "rb") as f:
         return f.read()
 
 
@@ -264,11 +272,15 @@ async def list_runs():
 
 @app.get("/api/artifacts/{artifact_id}")
 async def get_artifact_text(artifact_id: int):
+    """T2 二进制安全修缮: 按扩展名给正确 media type 并整体按字节读取（不再
+    假设一切都是 UTF-8 文本）——FR-A4 起 artifact 里出现了 .png 二进制文件，
+    `_read_text` 会在 decode 阶段直接抛 UnicodeDecodeError。"""
     row = await asyncio.to_thread(db.get_artifact, artifact_id)
     if row is None or not os.path.isfile(row["path"]):
         return JSONResponse({"error": "not_found"}, status_code=404)
-    text = await asyncio.to_thread(_read_text, row["path"])
-    return PlainTextResponse(text)
+    media_type = media_types.guess_media_type(row["filename"])
+    data = await asyncio.to_thread(_read_bytes, row["path"])
+    return Response(content=data, media_type=media_type)
 
 
 @app.get("/api/artifacts/{artifact_id}/download")
@@ -276,8 +288,108 @@ async def download_artifact(artifact_id: int):
     row = await asyncio.to_thread(db.get_artifact, artifact_id)
     if row is None or not os.path.isfile(row["path"]):
         return JSONResponse({"error": "not_found"}, status_code=404)
-    text = await asyncio.to_thread(_read_text, row["path"])
-    return PlainTextResponse(text, headers={"Content-Disposition": _content_disposition(row["filename"])})
+    media_type = media_types.guess_media_type(row["filename"])
+    data = await asyncio.to_thread(_read_bytes, row["path"])
+    return Response(content=data, media_type=media_type,
+                     headers={"Content-Disposition": _content_disposition(row["filename"])})
+
+
+@app.get("/api/artifacts/{artifact_id}/print")
+async def artifact_print(artifact_id: int):
+    """FR-A2 MVP 档 — 打印友好 HTML 页（`window.print()` 另存为 PDF）。"""
+    row = await asyncio.to_thread(db.get_artifact, artifact_id)
+    if row is None or not os.path.isfile(row["path"]):
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    if row["type"] not in artifact_util.MARKDOWN_ARTIFACT_TYPES:
+        return JSONResponse(
+            {"error": "unsupported_type", "message": f"artifact type '{row['type']}' 不支持打印视图"},
+            status_code=400,
+        )
+
+    def _build() -> str:
+        text = _read_text(row["path"])
+        title = artifact_util.artifact_title(row)
+        body_html = md_render.render_markdown_html(text)
+        return print_export.render_print_html(title, body_html)
+
+    html = await asyncio.to_thread(_build)
+    return HTMLResponse(html)
+
+
+@app.get("/api/artifacts/{artifact_id}/pdf")
+async def artifact_pdf(artifact_id: int):
+    """FR-A2 正式档 — 服务端 weasyprint 渲 PDF。生成失败（含 weasyprint/系统
+    依赖缺失）一律回明确 JSON error，不静默失败、不裸 500（Doc B FR-A2 AC）。"""
+    row = await asyncio.to_thread(db.get_artifact, artifact_id)
+    if row is None or not os.path.isfile(row["path"]):
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    if row["type"] not in artifact_util.MARKDOWN_ARTIFACT_TYPES:
+        return JSONResponse(
+            {"error": "unsupported_type", "message": f"artifact type '{row['type']}' 不支持 PDF 导出"},
+            status_code=400,
+        )
+
+    def _build() -> tuple[bytes, str]:
+        text = _read_text(row["path"])
+        title = artifact_util.artifact_title(row)
+        pdf_bytes = pdf_export.render_pdf_bytes(title, text)
+        filename = artifact_util.timestamped_filename(title, "pdf")
+        return pdf_bytes, filename
+
+    try:
+        pdf_bytes, filename = await asyncio.to_thread(_build)
+    except Exception as exc:  # ImportError(缺 weasyprint/系统库) 或渲染期任何异常
+        return JSONResponse({"error": type(exc).__name__, "message": str(exc)}, status_code=500)
+
+    return Response(content=pdf_bytes, media_type="application/pdf",
+                     headers={"Content-Disposition": _content_disposition(filename)})
+
+
+# --------------------------------------------------------------------------
+# FR-A4 · 架构图自动绘制（SSE）
+# --------------------------------------------------------------------------
+
+@app.post("/api/runs/{run_id}/arch-diagram")
+async def create_arch_diagram(run_id: int):
+    return StreamingResponse(
+        diagram_service.generate_arch_diagram_stream(run_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+# --------------------------------------------------------------------------
+# FR-A6 · 需求转化为项目 + Projects / Dashboard 真实数据
+# --------------------------------------------------------------------------
+
+@app.post("/api/runs/{run_id}/project")
+async def create_project_from_run(run_id: int, req: Request):
+    try:
+        body = await req.json()
+    except Exception:
+        body = {}
+    name = (body.get("name") or "").strip() or None
+    status_code, payload = await asyncio.to_thread(projects_service.convert_run_to_project, run_id, name)
+    return JSONResponse(payload, status_code=status_code)
+
+
+@app.get("/api/projects")
+async def list_projects():
+    cards = await asyncio.to_thread(projects_service.list_project_cards)
+    return {"projects": cards}
+
+
+@app.get("/api/projects/{project_id}")
+async def get_project(project_id: int):
+    detail = await asyncio.to_thread(projects_service.get_project_detail, project_id)
+    if detail is None:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return detail
+
+
+@app.get("/api/dashboard")
+async def dashboard():
+    return await asyncio.to_thread(projects_service.dashboard_summary)
 
 
 @app.get("/")

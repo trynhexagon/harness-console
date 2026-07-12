@@ -22,6 +22,8 @@ import asyncio
 import json
 import os
 import re
+import sqlite3
+import threading
 from typing import AsyncIterator
 
 from . import db
@@ -32,6 +34,15 @@ FAKE = os.environ.get("HERMES_FAKE_LLM", "0") == "1"
 MODEL_PLANNER = os.environ.get("MODEL_PLANNER", "deepseek-v4-pro")
 MODEL_EXECUTOR = os.environ.get("MODEL_EXECUTOR", "deepseek-v4-pro")
 MAX_ATTEMPTS = 3
+
+# T5 并发编号锁 — code 编号是 count+1 式（见 finalize_identity），"读现有计数
+# → 拼编号" 这一步存在竞态：两个并发创建若都在彼此插入前读到同一个 count，会
+# 分配到相同的 code/slug，最终撞上 agent_def 表的 UNIQUE 约束。用这把模块级锁
+# 把「取号」（_allocate_identity）与「插入」（_register，撞号时的重试分支）
+# 都串行化，大幅收窄竞态窗口。只在 asyncio.to_thread 的工作线程里获取这把
+# 锁——绝不能在事件循环线程上直接 acquire 一把会阻塞的 threading.Lock，那会
+# 卡住所有并发请求，不止 agent 创建这一条路径。
+_CODE_LOCK = threading.Lock()
 
 STEP_DEFS = [
     {"id": "plan", "role": "planner", "title": "规划 — 解析目的 / 目标，拆解 Agent 规格"},
@@ -92,6 +103,17 @@ def make_spec(text: str) -> dict:
         }
     spec["purpose"] = text
     return spec
+
+
+def _allocate_identity(spec: dict) -> None:
+    """T5 并发编号锁：在锁内重新拿一份 *此刻* 的 count/names 快照再
+    `finalize_identity`，而不是复用调用方在此之前（可能早几秒，planning 那次
+    模型调用之前）读到的快照——收窄的是"读计数"这一步本身的竞态窗口，不是
+    整条创建流水线。必须在 asyncio.to_thread 的工作线程里调用。"""
+    with _CODE_LOCK:
+        existing_count = db.count_agent_defs()
+        existing_names = db.list_agent_names()
+        finalize_identity(spec, existing_count, existing_names)
 
 
 def finalize_identity(spec: dict, existing_count: int, existing_names: set[str]) -> None:
@@ -429,15 +451,34 @@ def _step_event(index: int, status: str) -> dict:
 # several sqlite writes)
 # --------------------------------------------------------------------------
 
-def _register(goal: str, spec: dict, runtime: str, created: str, agent_md: str, memory_md: str, report: dict) -> dict:
-    slug = spec["code"].lower()
-    agent_def_id = db.insert_agent_def(
+def _insert_agent_def(spec: dict, goal: str, runtime: str, slug: str) -> int:
+    return db.insert_agent_def(
         slug=slug, code=spec["code"], name=spec["name"], role=spec["role"],
         description=goal, system_prompt=f"{spec['role']} — {spec['base']}方向常驻任务 Agent",
         origin="user", owner_tenant_id=db.DEFAULT_TENANT_ID, runtime=runtime, status="ready",
         planner_model=MODEL_PLANNER, executor_model=MODEL_EXECUTOR,
     )
-    db.insert_agent_version(agent_def_id, "0.1.0", "draft", None, "首次创建")
+
+
+def _register(goal: str, spec: dict, runtime: str, created: str, agent_md: str, memory_md: str, report: dict) -> dict:
+    slug = spec["code"].lower()
+    with _CODE_LOCK:
+        try:
+            agent_def_id = _insert_agent_def(spec, goal, runtime, slug)
+        except sqlite3.IntegrityError:
+            # T5 兜底：_allocate_identity 的锁把竞态窗口收得很窄但没做到零
+            # （取号之后、插入之前仍隔着两段流式 body 生成 + 检查闸）。真撞上
+            # agent_def 的 UNIQUE(code)/UNIQUE(slug) 约束时，在同一把锁内重新
+            # 取号、重插一次，而不是把 IntegrityError 当未处理异常抛给用户。
+            # 已知限制：agent_md/memory_md 里已经嵌入了旧 code/slug（body 生成
+            # 早于这里），这条兜底分支极小概率触发时会有 code 与内容不一致的
+            # 残留——不在本次范围内解决（见任务汇报「遗留风险」）。
+            existing_count = db.count_agent_defs()
+            existing_names = db.list_agent_names()
+            finalize_identity(spec, existing_count, existing_names)
+            slug = spec["code"].lower()
+            agent_def_id = _insert_agent_def(spec, goal, runtime, slug)
+        db.insert_agent_version(agent_def_id, "0.1.0", "draft", None, "首次创建")
 
     a_dir = db.agent_dir(slug)
     agent_path = os.path.join(a_dir, "Agent.md")
@@ -495,14 +536,19 @@ async def create_agent_stream(goal: str, runtime: str) -> AsyncIterator[str]:
         yield _sse({"type": "error", "message": "DEEPSEEK_API_KEY 未配置，无法调用 planner/executor 模型"})
         return
 
-    existing_count = db.count_agent_defs()
-    existing_names = db.list_agent_names()
-    existing_codes = db.list_agent_codes()
+    # Used for display (_plan_lines) and the soft "命名冲突扫描" check only —
+    # not the source of truth for the final code/name assignment below,
+    # which re-reads a fresh snapshot under _CODE_LOCK (T5).
+    existing_count = await asyncio.to_thread(db.count_agent_defs)
+    existing_names = await asyncio.to_thread(db.list_agent_names)
+    existing_codes = await asyncio.to_thread(db.list_agent_codes)
 
     # Planning happens before "start" so `start` can carry the resolved
     # name/code (the SSE contract requires them there).
     spec, used_fallback = await _plan(goal)
-    finalize_identity(spec, existing_count, existing_names)
+    # T5 并发编号锁：真正参与最终分配的取号发生在这里（锁内 fresh 读 +
+    # finalize_identity），不是上面那份 planning 之前、可能已经过期的快照。
+    await asyncio.to_thread(_allocate_identity, spec)
     created = db.now_iso()
 
     yield _sse({"type": "start", "name": spec["name"], "code": spec["code"], "runtime": runtime,

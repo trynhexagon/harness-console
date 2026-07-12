@@ -10,4 +10,9 @@ services:
     environment:
       - HERMES_DATA_DIR=/app/data
       - HERMES_FAKE_LLM=${HERMES_FAKE_LLM:-0}
+      # 时区（2026-07-12 修复）：db.now() 用 astimezone() 诚实跟随系统时区；
+      # 不设 TZ 时容器是 UTC，时间戳会诚实地带 +00:00（不再假标 +08:00）。
+      # python:3.12-slim (Debian trixie) 自带 tzdata，无需 apt 安装（实测
+      # TZ=Asia/Shanghai 下 astimezone() 输出 +08:00）。
+      - TZ=${TZ:-Asia/Shanghai}
     restart: unless-stopped
