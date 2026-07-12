@@ -860,7 +860,7 @@ button { font-family: inherit; }
 
 .set-quota-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
   margin-bottom: 12px;
 }
@@ -1005,6 +1005,79 @@ button { font-family: inherit; }
   flex: none;
 }
 .hdr-theme-toggle:hover { border-color: var(--line-3); }
+
+/* ── T2: Header tenant chip + dropdown ───────────────────────────── */
+.tn-chip-wrap { position: relative; display: inline-flex; }
+.tn-chip {
+  appearance: none; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--ink);
+  height: 24px; padding: 0 8px; border-radius: 999px; font: inherit; font-size: 11.5px;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono);
+}
+.tn-chip:hover { border-color: var(--line-3); }
+.tn-chip-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tn-chip-caret { color: var(--muted); font-size: 9px; }
+
+.tn-dropdown {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 70; width: 220px;
+  background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px;
+  box-shadow: var(--shadow); padding: 8px; display: flex; flex-direction: column; gap: 4px;
+  animation: avFadeUp 0.15s ease;
+}
+.tn-dropdown-info { padding: 6px 8px 8px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+.tn-dropdown-tenant { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.tn-dropdown-user { margin-top: 4px; font-size: 11px; color: var(--ink-3); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tn-dropdown-item {
+  appearance: none; border: 0; background: transparent; text-align: left; padding: 7px 8px;
+  border-radius: 6px; cursor: pointer; font: inherit; font-size: 12px; color: var(--ink);
+}
+.tn-dropdown-item:hover { background: var(--bg); }
+
+.tn-role-badge {
+  font-family: var(--font-mono); font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+  border: 1px solid var(--line-2); color: var(--ink-3); white-space: nowrap;
+}
+.tn-role-badge.admin { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.tn-role-badge.engineer { color: var(--blue); border-color: oklch(0.55 0.13 240 / 0.4); background: var(--blue-soft); }
+.tn-role-badge.reviewer { color: var(--green); border-color: oklch(0.58 0.11 160 / 0.4); background: var(--green-soft); }
+.tn-role-badge.viewer { color: var(--ink-3); border-color: var(--line-2); background: var(--line); }
+
+/* ── Shared small-modal shell (T2 login/register, T3 new-version) ───
+   Deliberately its own tokens, not .av-modal-*/.proj-modal-* — Header and
+   MarketView both render outside .agents-view, so --av-overlay/--fable are
+   out of scope there (see the .agents-view CSS-variable-scoping note further
+   down this file); .proj-modal-* is a plausible reuse candidate (no scoped
+   vars) but naming it "proj" from Header/Market would be confusing. */
+.hz-modal-overlay {
+  position: fixed; inset: 0; background: rgba(20,18,15,0.45); display: flex;
+  align-items: center; justify-content: center; z-index: 80; padding: 30px;
+}
+.hz-modal {
+  width: 380px; max-width: 100%; background: var(--panel); border: 1px solid var(--line-2);
+  border-radius: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden;
+  animation: avFadeUp 0.2s ease;
+}
+.hz-modal.wide { width: 480px; }
+.hz-modal-head { display: flex; align-items: center; gap: 10px; padding: 13px 16px; border-bottom: 1px solid var(--line); background: var(--panel-2); flex-wrap: wrap; }
+.hz-modal-title { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+.hz-modal-spacer { flex: 1; }
+.hz-modal-close {
+  appearance: none; border: 1px solid var(--line-2); background: transparent; color: var(--ink-3);
+  width: 24px; height: 24px; border-radius: 7px; cursor: pointer; font-size: 11px;
+}
+.hz-modal-close:hover { color: var(--ink); }
+.hz-modal-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; max-height: 60vh; overflow-y: auto; }
+.hz-field { display: flex; flex-direction: column; gap: 5px; }
+.hz-field label { font-size: 11px; color: var(--ink-3); }
+.hz-field textarea, .hz-field input {
+  font-family: var(--font-sans); background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; color: var(--ink); font-size: 12.5px; outline: none; width: 100%; resize: vertical;
+}
+.hz-field textarea:focus, .hz-field input:focus { border-color: var(--accent); }
+.hz-hint { font-size: 10.5px; }
+.hz-hint.ok { color: var(--green); }
+.hz-hint.bad { color: var(--red); }
+.hz-error { font-size: 11.5px; color: var(--red); background: oklch(0.55 0.18 25 / 0.08); border: 1px solid oklch(0.55 0.18 25 / 0.3); border-radius: 7px; padding: 6px 10px; }
+.hz-modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
 
 @keyframes pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
@@ -2037,6 +2110,84 @@ button { font-family: inherit; }
   background: var(--panel-2); border: 1px solid var(--line-2); color: var(--ink); font-size: 12.5px;
   padding: 10px 18px; border-radius: 12px; box-shadow: var(--shadow); animation: avFadeUp 0.25s ease; max-width: 70vw;
 }
+
+/* -- T5: read-only / no-permission states (Agents composer + card) -- */
+.av-composer.disabled { opacity: 0.6; }
+.av-card-unentitled {
+  font-family: var(--font-mono); font-size: 9px; color: var(--muted); border: 1px dashed var(--line-2);
+  padding: 1px 7px; border-radius: 10px; font-weight: 700; white-space: nowrap;
+}
+.av-card-desc-sub { font-size: 10.5px; color: var(--muted); margin-top: 3px; }
+
+/* ── T4: Settings — current-role highlight in the RBAC matrix ─────── */
+.set-role-current { background: var(--accent-soft); }
+.set-role-current td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* ── T3: Market view — reuses .proj-view/.proj-head for page chrome and
+   .av-card/.av-fetch-warn/.av-toast (all unscoped, already cross-file-shared
+   by ProjectsView) for card language; only genuinely new pieces get a
+   dedicated mk- prefix below. ─────────────────────────────────────── */
+.mk-body { padding: 20px 32px 40px; display: flex; flex-direction: column; gap: 28px; }
+.mk-section { display: flex; flex-direction: column; gap: 12px; }
+.mk-section-head { display: flex; align-items: baseline; gap: 10px; }
+.mk-section-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.mk-section-rule { flex: 1; height: 1px; background: var(--line); }
+
+.mk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+
+.mk-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 15px 16px; display: flex; flex-direction: column; gap: 10px; transition: border-color 0.15s; }
+.mk-card:hover { border-color: var(--line-3); }
+.mk-card-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.mk-card-name { font-size: 14px; font-weight: 700; color: var(--ink); }
+.mk-card-code { font-family: var(--font-mono); font-size: 10.5px; color: var(--accent); font-weight: 700; }
+.mk-card-role { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+.mk-card-spacer { flex: 1; }
+.mk-ver-badge { font-family: var(--font-mono); font-size: 10px; font-weight: 700; color: var(--ink-2); background: var(--line); padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
+.mk-ver-badge.none { color: var(--muted); }
+.mk-card-desc { font-size: 12px; color: var(--ink-3); line-height: 1.6; }
+.mk-changelog { font-size: 11px; color: var(--ink-3); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-card-actions { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+.mk-card-btn { font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; color: var(--ink-3); background: var(--panel-2); border: 1px solid var(--line); padding: 5px 11px; border-radius: 7px; cursor: pointer; }
+.mk-card-btn:hover { color: var(--ink); border-color: var(--accent); }
+.mk-card-btn.primary { background: var(--accent); color: var(--av-on-accent, #17130f); border-color: var(--accent); }
+
+.mk-history { border-top: 1px dashed var(--line-2); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.mk-history-row { display: flex; align-items: center; gap: 8px; font-size: 11px; flex-wrap: wrap; }
+.mk-history-ver { font-family: var(--font-mono); color: var(--ink-2); width: 52px; flex: none; }
+.mk-history-status { font-family: var(--font-mono); font-size: 9px; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid; flex: none; }
+.mk-history-status.draft { color: var(--muted); border-color: var(--line-2); background: var(--line); }
+.mk-history-status.published { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+.mk-history-status.deprecated { color: var(--ink-3); border-color: var(--line-2); background: transparent; text-decoration: line-through; }
+.mk-history-changelog { flex: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+.mk-history-time { font-family: var(--font-mono); font-size: 9.5px; color: var(--muted); flex: none; }
+.mk-history-publish { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; color: var(--accent); background: transparent; border: 1px solid var(--accent); border-radius: 6px; padding: 1px 7px; cursor: pointer; flex: none; }
+
+.mk-feed { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
+.mk-feed-row { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--line); font-size: 12px; flex-wrap: wrap; }
+.mk-feed-row:last-child { border-bottom: 0; }
+.mk-feed-code { font-family: var(--font-mono); font-size: 10.5px; color: var(--accent); font-weight: 700; flex: none; }
+.mk-feed-ver { font-family: var(--font-mono); font-size: 10px; color: var(--ink-2); flex: none; }
+.mk-feed-changelog { flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.mk-feed-time { font-family: var(--font-mono); font-size: 10px; color: var(--muted); flex: none; }
+.mk-feed-empty { padding: 24px; text-align: center; color: var(--ink-3); font-size: 12px; }
+
+.mk-pricing-badge { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+.mk-pricing-badge.free { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+.mk-pricing-badge.subscription { color: oklch(0.55 0.16 300); border-color: oklch(0.55 0.16 300); background: oklch(0.55 0.16 300 / 0.1); }
+.mk-pricing-badge.per_call, .mk-pricing-badge.per_token { color: oklch(0.6 0.15 70); border-color: oklch(0.6 0.15 70); background: oklch(0.6 0.15 70 / 0.12); }
+[data-theme="dark"] .mk-pricing-badge.subscription { color: oklch(0.76 0.13 300); border-color: oklch(0.76 0.13 300); }
+[data-theme="dark"] .mk-pricing-badge.per_call, [data-theme="dark"] .mk-pricing-badge.per_token { color: oklch(0.78 0.13 70); border-color: oklch(0.78 0.13 70); }
+.mk-entitled-chip { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; color: var(--green); border: 1px solid var(--green); background: var(--green-soft); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.mk-price-line { font-size: 11.5px; color: var(--ink-2); }
+
+.mk-orders-table-wrap { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); }
+.mk-order-status { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+.mk-order-status.created { color: var(--ink-3); border-color: var(--line-2); background: var(--line); }
+.mk-order-status.paid { color: var(--blue); border-color: oklch(0.55 0.13 240 / 0.4); background: var(--blue-soft); }
+.mk-order-status.provisioned { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+.mk-order-status.closed { color: var(--muted); border-color: var(--line-2); background: transparent; }
+
+.mk-empty { text-align: center; color: var(--ink-3); font-size: 12.5px; padding: 36px 20px; border: 1px dashed var(--line-2); border-radius: 12px; background: var(--panel); }
 
 /* -- live.html quick-entry card reuses .agents-view tokens by class name only;
       backend/static/live.html defines its own minimal styles inline (separate document). -- */

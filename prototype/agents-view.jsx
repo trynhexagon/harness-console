@@ -59,8 +59,14 @@ function avDownloadBlob(filename, text) {
 }
 
 // ─── Agent registry card ─────────────────────────────────────────────────
-function AgentCard({ agent, isNew, onOpenFile, onDelete }) {
+// T6: showEntitlement gates the "未开通" chip (only meaningful once you're
+// looking at a non-default tenant's market-driven access, not for the
+// default fenghuang-tech tenant or while logged out — see AgentsView below
+// for the exact condition). T5: canDelete hides the delete action for
+// Reviewer/Viewer without touching the built-in-agent protection above it.
+function AgentCard({ agent, isNew, onOpenFile, onDelete, canDelete, showEntitlement }) {
   const builtin = !!agent.builtin;
+  const notEntitled = showEntitlement && agent.entitled === false;
   return (
     <article className="av-card">
       <div className="av-card-row">
@@ -73,6 +79,7 @@ function AgentCard({ agent, isNew, onOpenFile, onDelete }) {
         />
         <span className="av-card-name">{agent.name}</span>
         {isNew && <span className="av-card-new">NEW</span>}
+        {notEntitled && <span className="av-card-unentitled">未开通</span>}
         <span className="av-card-spacer" />
         <span className="av-card-runtime">{avRtLabel(agent.runtime)}</span>
       </div>
@@ -80,7 +87,10 @@ function AgentCard({ agent, isNew, onOpenFile, onDelete }) {
         <span className="av-card-code">{agent.code}</span>
         <span className="av-card-role">{agent.role}</span>
       </div>
-      <div className="av-card-desc">{agent.desc}</div>
+      <div className="av-card-desc">
+        {agent.desc}
+        {notEntitled && <div className="av-card-desc-sub">在 Market 开通后可用</div>}
+      </div>
       <div className="av-card-actions">
         <button className="av-card-btn" onClick={() => onOpenFile(agent, 'Agent.md')}>Agent.md</button>
         <button className="av-card-btn" onClick={() => onOpenFile(agent, 'Memory.md')}>Memory.md</button>
@@ -91,9 +101,9 @@ function AgentCard({ agent, isNew, onOpenFile, onDelete }) {
         <span className="av-card-spacer" />
         {builtin ? (
           <span className="av-card-builtin-tag">内置 · 不可删除</span>
-        ) : (
+        ) : canDelete ? (
           <button className="av-card-delete-btn" onClick={() => onDelete(agent)}>删除</button>
-        )}
+        ) : null}
       </div>
     </article>
   );
@@ -305,7 +315,15 @@ function DeleteConfirmModal({ target, input, onInput, onCancel, onConfirm }) {
 }
 
 // ─── Main view ─────────────────────────────────────────────────────────────
-function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agentsError = null, refreshAgents }) {
+function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agentsError = null, refreshAgents, me }) {
+  // T5: Viewer/Reviewer can't create or delete; T6: the "未开通" chip only
+  // means anything once you're a real (non-default) tenant looking at the
+  // shared registry — logged out or on the default fenghuang-tech tenant,
+  // everything is implicitly available, so it stays hidden.
+  const canCreate = hzCan(me?.role, 'create');
+  const canDelete = hzCan(me?.role, 'delete');
+  const showEntitlement = !!(me && me.authenticated && me.tenant && me.tenant.slug !== 'fenghuang-tech');
+
   const [composerText, setComposerText] = useStateAV('');
   const [runtime, setRuntime] = useStateAV('hermes');
 
@@ -537,7 +555,7 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
     startElapsedTimer();
 
     try {
-      const resp = await fetch('/api/agents/create', {
+      const resp = await hzFetch('/api/agents/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ goal: text, runtime }),
@@ -602,7 +620,7 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
       onDownload: null,
     });
     try {
-      const resp = await fetch(`/api/agents/${encodeURIComponent(agent.id)}/file/${key}`);
+      const resp = await hzFetch(`/api/agents/${encodeURIComponent(agent.id)}/file/${key}`);
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const text = await resp.text();
       const kb = avKbSize(text);
@@ -623,7 +641,7 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
   async function confirmDelete() {
     if (!deleteTarget || deleteInput.trim() !== deleteTarget.name) return;
     try {
-      const resp = await fetch(`/api/agents/${encodeURIComponent(deleteTarget.id)}`, {
+      const resp = await hzFetch(`/api/agents/${encodeURIComponent(deleteTarget.id)}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirm_name: deleteInput.trim() }),
@@ -647,7 +665,7 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
   const countLabel = agentsLoaded
     ? `${agents.length} 个 · 内置 ${agentsMeta.builtin_count ?? 0} · 用户创建 ${agentsMeta.user_count ?? 0}`
     : '加载中…';
-  const createDisabled = creating || !composerText.trim();
+  const createDisabled = creating || !composerText.trim() || !canCreate;
 
   return (
     <div className="agents-view">
@@ -665,7 +683,7 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
         <div className="av-fetch-warn">加载 Agent 列表失败：{agentsError}（后端可能未就绪，可稍后刷新页面重试）</div>
       )}
 
-      <section className="av-composer">
+      <section className={`av-composer ${canCreate ? '' : 'disabled'}`}>
         <div className="av-composer-label">
           ◈ 新建 AGENT<span className="hint"> — 用一句话描述目的与目标</span>
         </div>
@@ -674,12 +692,13 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
           value={composerText}
           onChange={(e) => setComposerText(e.target.value)}
           onKeyDown={onComposerKeyDown}
+          disabled={!canCreate}
           placeholder="例：盯住我们三个主要竞品的产品动态和定价变化，每周给我一份对比摘要"
         />
         <div className="av-composer-row">
           <div className="av-runtime-toggle">
             {AV_RUNTIME_OPTIONS.map((rt) => (
-              <button key={rt.key} className={runtime === rt.key ? 'on' : ''} onClick={() => setRuntime(rt.key)}>
+              <button key={rt.key} className={runtime === rt.key ? 'on' : ''} disabled={!canCreate} onClick={() => setRuntime(rt.key)}>
                 {rt.label}
               </button>
             ))}
@@ -687,7 +706,7 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
           <div className="av-runtime-hint">运行时</div>
           <div className="av-row-spacer" />
           {AV_EXAMPLE_CHIPS.map((c) => (
-            <button key={c.label} className="av-chip" onClick={() => setComposerText(c.text)}>{c.label}</button>
+            <button key={c.label} className="av-chip" disabled={!canCreate} onClick={() => setComposerText(c.text)}>{c.label}</button>
           ))}
           <button className="av-create-btn" disabled={createDisabled} onClick={startCreate}>◈ 创建 Agent</button>
         </div>
@@ -729,6 +748,8 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
                 isNew={a.id === justRegisteredId}
                 onOpenFile={openRegistryViewer}
                 onDelete={requestDelete}
+                canDelete={canDelete}
+                showEntitlement={showEntitlement}
               />
             ))
           )}

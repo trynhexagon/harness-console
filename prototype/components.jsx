@@ -3,6 +3,72 @@
 
 const { useState, useEffect, useRef, useMemo, useCallback } = React;
 
+// ─── T1: unified auth fetch wrapper ──────────────────────────────────────
+// Every prototype/*.jsx file loads as a sequential <script> sharing one
+// window (no module system), so this is defined once here (components.jsx
+// loads 3rd — before projects-view/settings-view/agents-view/market-view/
+// app.jsx) and consumed as a bare global everywhere else. Single place that
+// (a) attaches a saved bearer token to every /api/ call and (b) reacts to a
+// 401 by clearing it — no per-call-site duplication.
+const HZ_TOKEN_KEY = 'hermes_token';
+function hzGetToken() {
+  try { return localStorage.getItem(HZ_TOKEN_KEY); } catch (e) { return null; }
+}
+function hzSetToken(token) {
+  try {
+    if (token) localStorage.setItem(HZ_TOKEN_KEY, token);
+    else localStorage.removeItem(HZ_TOKEN_KEY);
+  } catch (e) { /* localStorage unavailable — best effort only */ }
+  // Same-origin cookie mirror: <a download> navigations can't carry an
+  // Authorization header, so the backend also accepts this cookie as a
+  // fallback on those routes. It stays in lockstep with the localStorage
+  // token because every path that touches the token (login success, logout,
+  // hzFetch's 401 clear) funnels through this one setter. The token is never
+  // appended to any URL.
+  try {
+    document.cookie = token
+      ? HZ_TOKEN_KEY + '=' + token + '; path=/; SameSite=Lax'
+      : HZ_TOKEN_KEY + '=; path=/; Max-Age=0';
+  } catch (e) { /* cookie write unavailable — header auth still works */ }
+}
+const hz401Listeners = new Set();
+// Subscribe to "our session just got rejected" (401 while we HAD a token
+// attached). Returns an unsubscribe fn — mirrors the effect-cleanup pattern
+// used elsewhere in this file (see event-listener effects below).
+function hzOn401(fn) { hz401Listeners.add(fn); return () => hz401Listeners.delete(fn); }
+async function hzFetch(url, opts) {
+  opts = opts || {};
+  const token = hzGetToken();
+  const headers = Object.assign({}, opts.headers || {});
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  const resp = await fetch(url, Object.assign({}, opts, { headers }));
+  // Only react when WE attached a token and it got rejected (session
+  // expired/invalid) — an anonymous 401 on a call nobody expected to be
+  // authorized for shouldn't wipe state or pop a "please log in again"
+  // toast; the caller's own error handling covers that case. Guarding on
+  // `token` here is also what keeps this from looping: once cleared, later
+  // 401s have no token to react to.
+  if (resp.status === 401 && token) {
+    hzSetToken(null);
+    hz401Listeners.forEach((fn) => { try { fn(); } catch (e) {} });
+  }
+  return resp;
+}
+
+// ─── T5: centralized RBAC gate — one lookup table, no scattered ternaries ──
+// Admin: 全部 | Engineer: 创建/删除/发布/下单，不可核准订单 | Reviewer: 只读+审计 |
+// Viewer: 纯只读 (also can't run pipelines on the live page).
+const HZ_ROLE_PERMS = {
+  Admin:    { create: true,  delete: true,  publish: true,  order_create: true,  order_manage: true,  pipeline_run: true },
+  Engineer: { create: true,  delete: true,  publish: true,  order_create: true,  order_manage: false, pipeline_run: true },
+  Reviewer: { create: false, delete: false, publish: false, order_create: false, order_manage: false, pipeline_run: true },
+  Viewer:   { create: false, delete: false, publish: false, order_create: false, order_manage: false, pipeline_run: false },
+};
+function hzCan(role, action) {
+  const perms = HZ_ROLE_PERMS[role] || HZ_ROLE_PERMS.Viewer;
+  return !!perms[action];
+}
+
 const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
   "theme": "light",
   "demoSpeed": 1,
@@ -19,8 +85,179 @@ function AgentGlyph({ agent }) {
   );
 }
 
+// ─── T2: Header tenant switcher — chip + dropdown + login/register modals ──
+function TenantRoleBadge({ role }) {
+  const cls = role === 'Admin' ? 'admin' : role === 'Engineer' ? 'engineer' : role === 'Reviewer' ? 'reviewer' : 'viewer';
+  return <span className={`tn-role-badge ${cls}`}>{role || '—'}</span>;
+}
+
+// Shared shell for the login / register-tenant forms — same modal chrome
+// (.hz-modal-*) that MarketView's "new version" modal also uses, so the two
+// visually match without either file importing from the other.
+function TenantAuthModal({ mode, onClose, onSuccess }) {
+  const isRegister = mode === 'register';
+  const [slug, setSlug] = useState('');
+  const [name, setName] = useState(''); // register: 管理员名 · login: 用户名
+  const [tenantName, setTenantName] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const slugValid = /^[a-z0-9-]{3,24}$/.test(slug);
+  const slugTouched = slug.length > 0;
+
+  async function submit() {
+    if (busy) return;
+    setError('');
+    if (isRegister) {
+      if (!tenantName.trim() || !slugValid || !name.trim() || !password) {
+        setError('请完整填写各项；slug 需 3-24 位小写字母 / 数字 / 短横线');
+        return;
+      }
+    } else if (!slug.trim() || !name.trim() || !password) {
+      setError('请填写租户 slug、用户名与口令');
+      return;
+    }
+    setBusy(true);
+    try {
+      const url = isRegister ? '/api/auth/register-tenant' : '/api/auth/login';
+      const body = isRegister
+        ? { tenant_name: tenantName.trim(), slug: slug.trim(), admin_name: name.trim(), password }
+        : { slug: slug.trim(), name: name.trim(), password };
+      const resp = await hzFetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (resp.status === 409) { setError('该 slug 已被占用，换一个试试'); setBusy(false); return; }
+      if (resp.status === 401) { setError('用户名或口令不正确'); setBusy(false); return; }
+      if (!resp.ok) { setError('操作失败：HTTP ' + resp.status); setBusy(false); return; }
+      const j = await resp.json();
+      if (!j || !j.token) { setError('响应异常：缺少 token'); setBusy(false); return; }
+      hzSetToken(j.token);
+      setBusy(false);
+      onSuccess();
+    } catch (e) {
+      setBusy(false);
+      setError('网络错误：' + (e?.message || '未知'));
+    }
+  }
+
+  return (
+    <div className="hz-modal-overlay" onClick={onClose}>
+      <div className="hz-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="hz-modal-head">
+          <span className="hz-modal-title">{isRegister ? '新建租户' : '登录'}</span>
+          <div className="hz-modal-spacer" />
+          <button className="hz-modal-close" onClick={onClose} aria-label="关闭">✕</button>
+        </div>
+        <div className="hz-modal-body">
+          {isRegister && (
+            <div className="hz-field">
+              <label>租户名</label>
+              <input value={tenantName} onChange={(e) => setTenantName(e.target.value)} placeholder="例：凤凰科技" />
+            </div>
+          )}
+          <div className="hz-field">
+            <label>Slug{isRegister ? '' : '（租户标识）'}</label>
+            <input value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} placeholder="fenghuang-tech"
+                   onKeyDown={(e) => { if (e.key === 'Enter' && !isRegister) submit(); }} />
+            {isRegister && slugTouched && (
+              <div className={`hz-hint ${slugValid ? 'ok' : 'bad'}`}>
+                {slugValid ? '✓ 格式正确' : '需 3-24 位小写字母 / 数字 / 短横线'}
+              </div>
+            )}
+          </div>
+          <div className="hz-field">
+            <label>{isRegister ? '管理员名' : '用户名'}</label>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Admin" />
+          </div>
+          <div className="hz-field">
+            <label>口令</label>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+                   onKeyDown={(e) => { if (e.key === 'Enter') submit(); }} />
+          </div>
+          {error && <div className="hz-error">{error}</div>}
+        </div>
+        <div className="hz-modal-actions">
+          <button className="hdr-btn" onClick={onClose} disabled={busy}>取消</button>
+          <button className="hdr-btn primary" onClick={submit} disabled={busy}>
+            {busy ? '处理中…' : (isRegister ? '创建租户' : '登录')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// project.workspace used to be a static breadcrumb span (hardcoded
+// 'fenghuang-tech', click → back to Projects). It's now this dynamic chip
+// fed by `me.tenant`; the equivalent "back to Projects" navigation still
+// exists via NavRail's own Projects icon, so nothing is actually lost.
+function TenantChip({ me, onAuthChanged }) {
+  const [open, setOpen] = useState(false);
+  const [modal, setModal] = useState(null); // null | 'login' | 'register'
+  const wrapRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    function onDocClick(e) {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+    }
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [open]);
+
+  const authed = !!(me && me.authenticated);
+  const tenantLabel = (me && me.tenant && (me.tenant.name || me.tenant.slug)) || 'fenghuang-tech';
+
+  function logout() {
+    hzSetToken(null);
+    setOpen(false);
+    onAuthChanged?.();
+  }
+  function onAuthSuccess() {
+    setModal(null);
+    setOpen(false);
+    onAuthChanged?.();
+  }
+
+  return (
+    <div className="tn-chip-wrap" ref={wrapRef}>
+      <button type="button" className="tn-chip" onClick={() => setOpen((v) => !v)}>
+        <span className="tn-chip-name">{tenantLabel}</span>
+        <span className="tn-chip-caret">▾</span>
+      </button>
+      {open && (
+        <div className="tn-dropdown">
+          {authed ? (
+            <>
+              <div className="tn-dropdown-info">
+                <div className="tn-dropdown-tenant">{tenantLabel}</div>
+                <div className="tn-dropdown-user">
+                  {me.user?.name || '—'} <TenantRoleBadge role={me.role} />
+                </div>
+              </div>
+              <button className="tn-dropdown-item" onClick={logout}>登出</button>
+            </>
+          ) : (
+            <>
+              <div className="tn-dropdown-info">
+                <div className="tn-dropdown-tenant">默认租户 · 未登录</div>
+              </div>
+              <button className="tn-dropdown-item" onClick={() => { setModal('login'); setOpen(false); }}>登录</button>
+              <button className="tn-dropdown-item" onClick={() => { setModal('register'); setOpen(false); }}>新建租户</button>
+            </>
+          )}
+        </div>
+      )}
+      {modal && <TenantAuthModal mode={modal} onClose={() => setModal(null)} onSuccess={onAuthSuccess} />}
+    </div>
+  );
+}
+
 // ─── Header ─────────────────────────────────────────────────────────────
-function Header({ runState, onRun, onReset, project, view, onBackToProjects, theme, onToggleTheme }) {
+function Header({ runState, onRun, onReset, project, view, onBackToProjects, theme, onToggleTheme, me, onAuthChanged }) {
   const label = runState === 'idle' ? 'IDLE'
     : runState === 'done' ? 'COMPLETED'
     : 'RUNNING';
@@ -35,21 +272,9 @@ function Header({ runState, onRun, onReset, project, view, onBackToProjects, the
         <a className="pn active" href="/console/">控制台</a>
       </nav>
       <div className="hdr-crumbs">
-        <span>workspace</span>
+        <TenantChip me={me} onAuthChanged={onAuthChanged} />
         <span className="sep">/</span>
-        {view === 'console' ? (
-          <>
-            <span style={{cursor:'pointer', textDecoration:'underline', textDecorationStyle:'dotted', textUnderlineOffset:'3px'}} onClick={onBackToProjects}>{project.workspace}</span>
-            <span className="sep">/</span>
-            <span className="cur">{project.name}</span>
-          </>
-        ) : (
-          <>
-            <span>{project.workspace}</span>
-            <span className="sep">/</span>
-            <span className="cur">{project.name}</span>
-          </>
-        )}
+        <span className="cur">{project.name}</span>
       </div>
       <div className="hdr-spacer" />
       <div className={`hdr-run ${runState}`}>
@@ -464,4 +689,6 @@ function Inspector({ tab, setTab, layers, writingLayerId, recentWrites, agentId,
 
 Object.assign(window, {
   Header, AgentRail, Workflow, Chat, Inspector, AgentGlyph,
+  hzFetch, hzGetToken, hzSetToken, hzOn401, hzCan, HZ_ROLE_PERMS,
+  TenantChip,
 });

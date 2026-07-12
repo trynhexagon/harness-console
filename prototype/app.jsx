@@ -18,6 +18,20 @@ function hzInitialTheme() {
   return 'light';
 }
 
+// Mirrors the GET /api/auth/me "not logged in" fallback documented in the
+// API contract (authenticated:false, default tenant 凤凰科技/fenghuang-tech,
+// Admin) so `me` is never null/undefined before the first real fetch lands —
+// Header/AgentsView/SettingsView/MarketView all read me.tenant/me.role
+// unconditionally.
+function hzDefaultMe() {
+  return {
+    tenant: { id: null, slug: 'fenghuang-tech', name: '凤凰科技' },
+    user: { id: null, name: 'Admin', role: 'Admin' },
+    role: 'Admin',
+    authenticated: false,
+  };
+}
+
 function App() {
   const [t, setTweak] = useTweaks({ ...TWEAK_DEFAULTS, theme: hzInitialTheme() });
   const agents = window.HERMES_AGENTS;
@@ -94,7 +108,7 @@ function App() {
   const [agentsError, setAgentsError] = useStateApp(null);
   const refreshAgents = useCallbackApp(async () => {
     try {
-      const resp = await fetch('/api/agents');
+      const resp = await hzFetch('/api/agents');
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const j = await resp.json();
       setAgentsList(Array.isArray(j.agents) ? j.agents : []);
@@ -117,7 +131,7 @@ function App() {
   // Doc A flagged). ProjectsView and AgentRail both just render whatever these hold.
   const refreshProjects = useCallbackApp(async () => {
     try {
-      const resp = await fetch('/api/projects');
+      const resp = await hzFetch('/api/projects');
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const j = await resp.json();
       setProjectsList(Array.isArray(j.projects) ? j.projects : []);
@@ -130,7 +144,7 @@ function App() {
   }, []);
   const refreshDashboard = useCallbackApp(async () => {
     try {
-      const resp = await fetch('/api/dashboard');
+      const resp = await hzFetch('/api/dashboard');
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const j = await resp.json();
       setDashboard(j);
@@ -144,6 +158,48 @@ function App() {
     refreshDashboard();
   }, [refreshProjects, refreshDashboard]);
   useEffectApp(() => { refreshProjectsAndDashboard(); }, [refreshProjectsAndDashboard]);
+
+  // --- Auth / tenant state (Wave 2, T1 + T2) ------------------------------
+  // `me` mirrors GET /api/auth/me exactly: {tenant,user,role,authenticated}.
+  // Seeded with hzDefaultMe() so Header/AgentsView/SettingsView/MarketView
+  // never have to special-case a null `me` while the first fetch is in
+  // flight — they all read me.tenant/me.role/me.authenticated directly.
+  const [me, setMe] = useStateApp(hzDefaultMe);
+  // Bumped on every login/logout so an already-mounted view that owns its
+  // own fetch (MarketView) knows to re-fetch for the new identity even
+  // though its props otherwise wouldn't change.
+  const [authVersion, setAuthVersion] = useStateApp(0);
+  const [authToast, setAuthToast] = useStateApp('');
+  const authToastTimerRef = useRefApp(null);
+  const refreshMe = useCallbackApp(async () => {
+    try {
+      const resp = await hzFetch('/api/auth/me');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const j = await resp.json();
+      setMe(j);
+    } catch (e) {
+      // best-effort: keep whatever `me` currently holds (the safe default,
+      // or the last known-good value) rather than blanking auth state on a
+      // transient network error.
+    }
+  }, []);
+  const onAuthChanged = useCallbackApp(() => {
+    refreshMe();
+    refreshAgents();
+    refreshProjectsAndDashboard();
+    setAuthVersion((v) => v + 1);
+  }, [refreshMe, refreshAgents, refreshProjectsAndDashboard]);
+  useEffectApp(() => { refreshMe(); }, [refreshMe]);
+  // hzFetch (components.jsx) fires this once per session when a saved token
+  // gets rejected with 401 — clear+refresh everything and surface a
+  // transient notice (not a modal — see T1's "不无限循环" requirement: this
+  // only ever fires from hzFetch's own token-present guard, never retries).
+  useEffectApp(() => hzOn401(() => {
+    onAuthChanged();
+    setAuthToast('登录已过期，请重新登录');
+    if (authToastTimerRef.current) clearTimeout(authToastTimerRef.current);
+    authToastTimerRef.current = setTimeout(() => setAuthToast(''), 4000);
+  }), [onAuthChanged]);
 
   // theme (T5) — single mounting chain for both the header toggle and the Tweaks
   // panel's existing radio: both just call setTweak('theme', v); this effect is the
@@ -367,11 +423,19 @@ function App() {
         runState={runState}
         onRun={() => runPipeline()}
         onReset={onReset}
-        project={{ workspace: 'fenghuang-tech', name: view === 'console' ? `#${currentProject.id} ${currentProject.name}` : view === 'agents' ? 'Agents' : '所有项目' }}
+        project={{
+          workspace: 'fenghuang-tech',
+          name: view === 'console' ? `#${currentProject.id} ${currentProject.name}`
+            : view === 'agents' ? 'Agents'
+            : view === 'market' ? 'Market'
+            : '所有项目',
+        }}
         view={view}
         onBackToProjects={() => setView('projects')}
         theme={t.theme}
         onToggleTheme={onToggleTheme}
+        me={me}
+        onAuthChanged={onAuthChanged}
       />
       <div className="app-body">
         <NavRail view={view} setView={setView} agentsCount={agentsList.length} />
@@ -425,7 +489,11 @@ function App() {
             agentsLoaded={agentsLoaded}
             agentsError={agentsError}
             refreshAgents={refreshAgents}
+            me={me}
           />
+        )}
+        {view === 'market' && (
+          <MarketView me={me} authVersion={authVersion} onNavigate={setView} />
         )}
         {view === 'projects' && (
           <ProjectsView
@@ -438,8 +506,10 @@ function App() {
           />
         )}
         {view === 'library' && <SkillLibraryView />}
-        {view === 'settings' && <SettingsView />}
+        {view === 'settings' && <SettingsView me={me} />}
       </div>
+
+      {authToast && <div className="av-toast">{authToast}</div>}
 
       <TweaksPanel title="Tweaks">
         <TweakSection label="Appearance">
