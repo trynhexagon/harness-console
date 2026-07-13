@@ -254,9 +254,9 @@
 </div>
 
 <!-- 缓存根治：?v= 与 /console/ header 版本徽章同源（components.jsx 的
-     v0.6.2-monitor）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
+     v0.6.3-monitor）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
      但浏览器 memory cache 不回源，query 参数是零依赖的可靠失效手段。 -->
-<script src="vendor/mermaid.min.js?v=0.6.2"></script>
+<script src="vendor/mermaid.min.js?v=0.6.3"></script>
 <script>
 const STAGES = [{key:"req",title:"需求分析"},{key:"prd",title:"PRD 编写"},{key:"proto",title:"原型描述"}];
 const el = (id) => document.getElementById(id);
@@ -666,6 +666,20 @@ function renderDiagramResult(ev, typeLabel) {
 }
 
 // ── 转为项目 (M3, FR-A6): idempotent — a second click just navigates ──
+// requestConvertToProject() is the shared API call + 文案逻辑 (same endpoint,
+// body, and success/failure shape) reused by both the persisted-banner button
+// (convertToProject) and the 历史 RUNS 行内 button (convertRunRowToProject,
+// FR-A6 体验缺口修复 — 见下方 loadRuns()) so a run doesn't lose its one-time
+// conversion window the moment the page reloads and the banner is gone.
+async function requestConvertToProject(runId) {
+  const resp = await hzFetch("/api/runs/" + encodeURIComponent(runId) + "/project", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({})
+  });
+  if (!resp.ok) throw new Error("HTTP " + resp.status);
+  const proj = await resp.json();
+  return proj.id != null ? proj.id : (proj.project && proj.project.id);
+}
+
 async function convertToProject(runId, btn) {
   if (runId == null) { alert("缺少 run_id，无法转为项目"); return; }
   if (btn.dataset.projectId) { window.location.href = "/console/"; return; }
@@ -673,12 +687,7 @@ async function convertToProject(runId, btn) {
   const orig = btn.textContent;
   btn.disabled = true; btn.textContent = "转换中…";
   try {
-    const resp = await hzFetch("/api/runs/" + encodeURIComponent(runId) + "/project", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({})
-    });
-    if (!resp.ok) throw new Error("HTTP " + resp.status);
-    const proj = await resp.json();
-    const id = proj.id != null ? proj.id : (proj.project && proj.project.id);
+    const id = await requestConvertToProject(runId);
     btn.dataset.projectId = String(id != null ? id : "");
     btn.textContent = id != null ? ("已转为项目 #" + id + " · 去控制台查看") : "已转为项目 · 去控制台查看";
   } catch (e) {
@@ -689,9 +698,34 @@ async function convertToProject(runId, btn) {
   }
 }
 
+// 历史 RUNS 行内版：成功后按钮原地换成「项目 #N」链接（href="/console/"，
+// 与横幅版"已转按钮点一下=去控制台"是同一落点，这里直接给真链接）+ toast；
+// 失败沿用横幅版同一 alert 文案。
+function makeProjectLink(id) {
+  const a = document.createElement("a");
+  a.textContent = "项目 #" + (id != null ? id : "");
+  a.href = "/console/";
+  return a;
+}
+async function convertRunRowToProject(runId, btn) {
+  if (runId == null) { alert("缺少 run_id，无法转为项目"); return; }
+  if (btn.disabled) return;
+  const orig = btn.textContent;
+  btn.disabled = true; btn.textContent = "转换中…";
+  try {
+    const id = await requestConvertToProject(runId);
+    btn.replaceWith(makeProjectLink(id));
+    alert(id != null ? ("已转为项目 #" + id) : "已转为项目");
+  } catch (e) {
+    btn.textContent = orig;
+    btn.disabled = false;
+    alert("转为项目失败: " + e.message);
+  }
+}
+
 // ── 历史 RUNS ─────────────────────────────────────────────────────────
 // Field mapping verified against the live backend (GET /api/runs):
-// {"runs":[{id, idea_text, status, started_at, finished_at,
+// {"runs":[{id, idea_text, status, started_at, finished_at, project_id,
 //           artifacts:[{id, type, filename, version, size}]}]}
 //
 // Wave 3, FR-D1: "历史 RUNS 的产物行对 diagram 类同样可查看" — previously
@@ -770,6 +804,18 @@ async function loadRuns() {
           }
           act.appendChild(chip);
         });
+      }
+      // FR-A6 体验缺口修复: 历史行始终能转化，不再只有 run 刚完成那一刻的
+      // persisted 横幅才有入口——刷新页面也不会永久失去转化机会。三态：
+      // 已转（project_id 非空）渲染「项目 #N」链接；未转且已完成给按钮；
+      // 未完成（running/error）不给按钮，跟横幅版只在 persisted 后才出现一致。
+      if (run.project_id != null) {
+        act.appendChild(makeProjectLink(run.project_id));
+      } else if (status === "done") {
+        const convBtn = document.createElement("button");
+        convBtn.textContent = "转为项目";
+        convBtn.addEventListener("click", () => convertRunRowToProject(run.id, convBtn));
+        act.appendChild(convBtn);
       }
       list.appendChild(row);
     });

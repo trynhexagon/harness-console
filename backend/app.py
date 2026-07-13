@@ -342,6 +342,10 @@ async def list_runs(ctx: Ctx = Depends(auth.get_ctx)):
             out.append({
                 "id": r["id"], "idea_text": r["idea_text"], "status": r["status"],
                 "started_at": r["started_at"], "finished_at": r["finished_at"],
+                # FR-A6 T1（历史 RUNS 行「转为项目」入口）: project_id 直出
+                # pipeline_run 既有列（null=未转），前端据此渲染三态（未转/
+                # 已转/转化成功原地更新），不必再靠 persisted 横幅才能转化。
+                "project_id": r["project_id"],
                 "artifacts": [{"id": a["id"], "type": a["type"], "filename": a["filename"],
                                "version": a["version"], "size": a["size"]} for a in arts],
             })
