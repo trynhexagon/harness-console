@@ -68,14 +68,23 @@ function ModelsSection() {
     req: { provider: 'anthropic', model: 'claude-sonnet-4.5', temp: 0.3 },
     prd: { provider: 'openai', model: 'gpt-4.1', temp: 0.2 },
     proto: { provider: 'anthropic', model: 'claude-opus-4', temp: 0.5 },
+    // Doc E ⑨：两新增内置 Agent（PRM-05 promo / FBK-06 feedback）的模型默认值。
+    // 键必须与 HERMES_AGENTS 里对应条目的 id 一致——ModelsSection 用 models[a.id]
+    // 索引，缺键会读到 undefined.provider 而崩。
+    promo: { provider: 'anthropic', model: 'claude-sonnet-4.5', temp: 0.6 },
+    feedback: { provider: 'openai', model: 'gpt-4.1', temp: 0.3 },
   });
+  // 防御：若将来又新增 Agent 但漏配上面的默认，用兜底避免 models[a.id] 为 undefined 崩溃。
+  const modelFor = (id) => models[id] || { provider: 'anthropic', model: '', temp: 0.3 };
   const agents = window.HERMES_AGENTS;
   const update = (id, key, val) => setModels(prev => ({ ...prev, [id]: { ...prev[id], [key]: val } }));
   return (
     <>
       <h3 className="set-h3">Agent 模型配置</h3>
       <p className="set-h3-sub">Hermes 模型无关 — 每个 Agent 可独立选择不同 provider 与模型，温度等推理参数也按 Agent 维度控制。</p>
-      {agents.map(a => (
+      {agents.map(a => {
+        const m = modelFor(a.id);
+        return (
         <div className="set-card" key={a.id}>
           <div className="set-card-head">
             <span className="agent-glyph" style={{ background: a.color }}>{a.code.split('-')[0]}</span>
@@ -85,7 +94,7 @@ function ModelsSection() {
           <div className="set-card-body">
             <Field label="Provider">
               <select className="proj-search" style={{ width: 180, appearance: 'auto' }}
-                      value={models[a.id].provider} onChange={(e) => update(a.id, 'provider', e.target.value)}>
+                      value={m.provider} onChange={(e) => update(a.id, 'provider', e.target.value)}>
                 <option value="anthropic">Anthropic</option>
                 <option value="openai">OpenAI</option>
                 <option value="qwen">通义千问</option>
@@ -95,16 +104,17 @@ function ModelsSection() {
             </Field>
             <Field label="模型">
               <input className="proj-search" style={{ width: 240 }}
-                     value={models[a.id].model} onChange={(e) => update(a.id, 'model', e.target.value)} />
+                     value={m.model} onChange={(e) => update(a.id, 'model', e.target.value)} />
             </Field>
-            <Field label="Temperature" hint={`${models[a.id].temp}`}>
-              <input type="range" min="0" max="1" step="0.1" value={models[a.id].temp}
+            <Field label="Temperature" hint={`${m.temp}`}>
+              <input type="range" min="0" max="1" step="0.1" value={m.temp}
                      onChange={(e) => update(a.id, 'temp', Number(e.target.value))}
                      style={{ width: 200 }} />
             </Field>
           </div>
         </div>
-      ))}
+        );
+      })}
     </>
   );
 }

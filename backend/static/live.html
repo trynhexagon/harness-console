@@ -186,6 +186,25 @@
   .run-modal-body .md-mermaid svg { max-width:100%; height:auto; }
   .run-modal-body .md-mermaid.md-mermaid-fallback { text-align:left; background:transparent; padding:0; }
   .run-modal-body .md-rule { border:0; border-top:1px solid var(--line); margin:12px 0; }
+
+  /* ── T2 (Doc E, FR-E2): 反馈分析 modal（复用 .run-modal 外壳）+ 轻量 toast ── */
+  .fb-desc { color:var(--sub); font-size:13px; margin:0 0 12px; line-height:1.65; }
+  .fb-input { width:100%; border:1px solid var(--line); border-radius:10px; padding:11px 13px; font:inherit; font-size:13.5px; resize:vertical; min-height:120px; background:var(--panel); color:var(--ink); }
+  .fb-actions { display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap; }
+  .fb-submit { background:var(--green-fill); color:#fff; padding:0 18px; height:36px; border-radius:9px; font-size:13px; }
+  .fb-stream { margin-top:16px; border-top:1px dashed var(--line); padding-top:12px; }
+  .fb-status { color:var(--sub); font-size:12px; font-family:monospace; min-height:16px; margin-bottom:8px; white-space:pre-wrap; }
+  .fb-content { font-size:13.5px; line-height:1.7; color:var(--ink); }
+  .fb-content:empty { display:none; }
+  .fb-done { margin-top:16px; border:1px solid var(--green); border-radius:10px; background:var(--green-tint); padding:12px 14px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:13px; }
+  .fb-done-label b { color:var(--green); }
+  .fb-done-actions { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
+  .fb-done-btn { background:var(--green-fill); color:#fff; padding:6px 14px; border-radius:8px; text-decoration:none; font-weight:600; font-size:12.5px; border:0; font-family:inherit; cursor:pointer; }
+  .fb-done-btn.secondary { background:var(--panel); color:var(--green); border:1px solid var(--green); }
+  .hz-toast { position:fixed; left:50%; bottom:32px; transform:translateX(-50%) translateY(12px); background:var(--invert-bg); color:var(--invert-ink);
+              padding:11px 20px; border-radius:10px; font-size:13px; box-shadow:0 8px 28px rgba(0,0,0,.28); opacity:0; pointer-events:none;
+              transition:opacity .18s, transform .18s; z-index:60; max-width:80vw; text-align:center; }
+  .hz-toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
 </style>
 </head>
 <body>
@@ -203,7 +222,7 @@
 <main>
   <h1>把一句话产品想法，跑成一条真实产研流水线</h1>
   <p class="lede">这不是 mock —— 下面每一步都是对 <b>DeepSeek v4 pro</b> 的真实调用，
-    <b>需求分析 → PRD → 原型</b> 逐级把上一步的产出喂给下一步，边生成边流式返回。
+    <b>需求分析 → PRD → 原型 → 宣传方案</b> 逐级把上一步的产出喂给下一步，边生成边流式返回。
     完整的控制台原型在 <a href="/console/">/console/</a>。</p>
 
   <div class="hz-top-grid">
@@ -253,12 +272,39 @@
   </div>
 </div>
 
+<!-- 反馈分析 modal (Doc E, FR-E2)：粘贴真实用户反馈 → 流式结构化分析 + 改进意见
+     → 产物挂同 run，可下载 / 查看完整。复用 .run-modal 外壳与主题变量。 -->
+<div id="feedbackOverlay" class="run-modal-overlay" style="display:none">
+  <div class="run-modal">
+    <div class="run-modal-head">
+      <span id="fbModalTitle">反馈分析</span>
+      <div style="flex:1"></div>
+      <button id="fbModalClose" class="run-modal-close">✕</button>
+    </div>
+    <div class="run-modal-body">
+      <p class="fb-desc">粘贴真实用户反馈，逐条分析并生成改进意见——系统会做主题聚类，并尽量把每条意见回链到对应需求条目。</p>
+      <textarea id="fbInput" class="fb-input" placeholder="把用户的真实反馈粘进来——一条或多条都行，每条一行更清晰…"></textarea>
+      <div class="fb-actions">
+        <button id="fbSubmit" class="fb-submit">开始分析</button>
+        <span class="hint" style="margin:0">仅分析你粘贴的文本，不编造数据 · ⌘/Ctrl+Enter 提交</span>
+      </div>
+      <div id="fbStream" class="fb-stream" style="display:none">
+        <div id="fbStatus" class="fb-status"></div>
+        <div id="fbContent" class="fb-content"></div>
+      </div>
+      <div id="fbDone" class="fb-done" style="display:none"></div>
+    </div>
+  </div>
+</div>
+
 <!-- 缓存根治：?v= 与 /console/ header 版本徽章同源（components.jsx 的
-     v0.6.3-monitor）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
+     v0.6.4-monitor）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
      但浏览器 memory cache 不回源，query 参数是零依赖的可靠失效手段。 -->
-<script src="vendor/mermaid.min.js?v=0.6.3"></script>
+<script src="vendor/mermaid.min.js?v=0.6.4"></script>
 <script>
-const STAGES = [{key:"req",title:"需求分析"},{key:"prd",title:"PRD 编写"},{key:"proto",title:"原型描述"}];
+// 四段主管线（Doc E, FR-E1）：促销/宣传段作为第 4 段追加——buildCards() 与
+// handle() 都按 stage key 通用驱动（无硬编码 3），新增一段仅需在此数组补一项。
+const STAGES = [{key:"req",title:"需求分析"},{key:"prd",title:"PRD 编写"},{key:"proto",title:"原型描述"},{key:"promo",title:"宣传方案"}];
 const el = (id) => document.getElementById(id);
 const cards = {};
 let currentRunId = null; // populated from the "persisted" SSE event; drives 生成图谱/转为项目
@@ -486,6 +532,15 @@ function showPersisted(ev) {
   projBtn.textContent = "转为项目";
   projBtn.addEventListener("click", () => convertToProject(currentRunId, projBtn));
   actions.appendChild(projBtn);
+
+  // 反馈分析入口 (Doc E, FR-E2)：run 完成横幅上直接可粘贴真实用户反馈 →
+  // 结构化分析 + 改进意见，产物挂同 run。Viewer 点击时后端回 403，submitFeedback
+  // 里以 toast 兜底（不在这里按角色藏按钮——loadRuns 的历史行同款入口也保持一致）。
+  const fbBtn = document.createElement("button");
+  fbBtn.className = "secondary";
+  fbBtn.textContent = "反馈分析";
+  fbBtn.addEventListener("click", () => openFeedbackModal(currentRunId));
+  actions.appendChild(fbBtn);
 
   box.appendChild(actions);
   initArchBox();
@@ -817,6 +872,14 @@ async function loadRuns() {
         convBtn.addEventListener("click", () => convertRunRowToProject(run.id, convBtn));
         act.appendChild(convBtn);
       }
+      // 反馈分析入口 (Doc E, FR-E2)：已完成的 run 无论是否已转项目都能触发——
+      // 刷新页面后 persisted 横幅消失，历史行是它唯一的持久入口。
+      if (status === "done") {
+        const fbBtn = document.createElement("button");
+        fbBtn.textContent = "反馈分析";
+        fbBtn.addEventListener("click", () => openFeedbackModal(run.id));
+        act.appendChild(fbBtn);
+      }
       list.appendChild(row);
     });
   } catch (e) {
@@ -972,6 +1035,117 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 }
 
+// ── 轻量 toast（Doc E, FR-E2 的 error/400/403 提示统一走这里；比 alert 不打断，
+// 也和控制台的 toast 观感一致）──────────────────────────────────────────────
+let hzToastTimer = null;
+function showToast(msg) {
+  let t = el("hzToast");
+  if (!t) { t = document.createElement("div"); t.id = "hzToast"; t.className = "hz-toast"; document.body.appendChild(t); }
+  t.textContent = msg;
+  // reflow so re-triggering while visible replays the fade-in
+  void t.offsetWidth;
+  t.classList.add("show");
+  if (hzToastTimer) clearTimeout(hzToastTimer);
+  hzToastTimer = setTimeout(() => { t.classList.remove("show"); }, 3200);
+}
+
+// ── 反馈分析 (Doc E, FR-E2) ───────────────────────────────────────────────
+// POST /api/runs/{run_id}/feedback {feedback_text} → SSE：
+//   status{text} / content{delta} / done{artifact_id,filename,version} / error{message}
+//   400=空文本/畸形 json · 403=Viewer · 404=跨租户 —— 均以 toast 兜底，不崩。
+let fbRunId = null;
+let fbBusy = false;
+function openFeedbackModal(runId) {
+  if (runId == null) { showToast("缺少 run_id，无法发起反馈分析"); return; }
+  fbRunId = runId;
+  el("fbModalTitle").textContent = "反馈分析 · Run #" + runId;
+  el("fbInput").value = ""; el("fbInput").disabled = false;
+  el("fbSubmit").disabled = false; el("fbSubmit").textContent = "开始分析";
+  el("fbStream").style.display = "none"; el("fbStatus").textContent = ""; el("fbContent").textContent = "";
+  el("fbDone").style.display = "none"; el("fbDone").innerHTML = "";
+  el("feedbackOverlay").style.display = "flex";
+  setTimeout(() => el("fbInput").focus(), 0);
+}
+function closeFeedbackModal() { el("feedbackOverlay").style.display = "none"; }
+
+function fbRenderDone(ev) {
+  const done = el("fbDone");
+  done.style.display = "flex"; done.innerHTML = "";
+  const version = ev.version != null ? " v" + ev.version : "";
+  const label = document.createElement("span");
+  label.className = "fb-done-label";
+  label.innerHTML = "✓ 反馈分析已生成 <b>" + escapeHtml((ev.filename || "反馈分析") + version) + "</b>";
+  done.appendChild(label);
+  const acts = document.createElement("div");
+  acts.className = "fb-done-actions";
+  if (ev.artifact_id != null) {
+    const dl = document.createElement("a");
+    dl.className = "fb-done-btn";
+    dl.textContent = "下载";
+    dl.href = "/api/artifacts/" + encodeURIComponent(ev.artifact_id) + "/download";
+    dl.setAttribute("download", "");
+    acts.appendChild(dl);
+
+    const view = document.createElement("button");
+    view.className = "fb-done-btn secondary";
+    view.textContent = "查看完整";
+    // 复用既有产物查看器（openRunViewer 按 content-type/后缀分流——feedback_report
+    // 是 .md 文档 → 走 renderMarkdownLite）；先关反馈 modal 再开查看器，避免两层叠置。
+    view.addEventListener("click", () => { closeFeedbackModal(); openRunViewer(ev.artifact_id, ev.filename); });
+    acts.appendChild(view);
+  }
+  done.appendChild(acts);
+}
+
+async function submitFeedback() {
+  if (fbBusy) return; // 提交中禁重复
+  const text = el("fbInput").value.trim();
+  if (!text) { el("fbInput").focus(); showToast("请先粘贴用户反馈文本"); return; }
+  if (fbRunId == null) { showToast("缺少 run_id，无法发起反馈分析"); return; }
+  fbBusy = true;
+  el("fbSubmit").disabled = true; el("fbSubmit").textContent = "分析中…";
+  el("fbInput").disabled = true;
+  el("fbStream").style.display = "block";
+  el("fbStatus").textContent = ""; el("fbContent").textContent = "";
+  el("fbDone").style.display = "none"; el("fbDone").innerHTML = "";
+  let contentBuf = "";
+  try {
+    const resp = await hzFetch("/api/runs/" + encodeURIComponent(fbRunId) + "/feedback", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ feedback_text: text })
+    });
+    if (resp.status === 400) { showToast("反馈文本为空或格式不正确"); throw new Error("__handled__"); }
+    if (resp.status === 403) { showToast("只读账号（Viewer）无法运行反馈分析"); throw new Error("__handled__"); }
+    if (resp.status === 404) { showToast("找不到该 Run（可能不属于当前租户）"); throw new Error("__handled__"); }
+    if (!resp.ok || !resp.body) { showToast("反馈分析失败：HTTP " + resp.status); throw new Error("__handled__"); }
+    const reader = resp.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    while (true) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
+        if (!line.startsWith("data:")) continue;
+        let ev; try { ev = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+        if (ev.type === "status") { el("fbStatus").textContent = ev.text || ""; }
+        else if (ev.type === "content") {
+          contentBuf += (ev.delta || "");
+          renderMarkdownLite(el("fbContent"), contentBuf); // md-lite 增量渲染
+          if (el("fbStream").parentElement) el("fbStream").parentElement.scrollTop = el("fbStream").parentElement.scrollHeight;
+        }
+        else if (ev.type === "done") { fbRenderDone(ev); loadRuns(); }
+        else if (ev.type === "error") { showToast("反馈分析出错：" + (ev.message || "未知错误")); }
+        // 其它/未知事件静默忽略（前向兼容）
+      }
+    }
+  } catch (e) {
+    if (e.message !== "__handled__") showToast("反馈分析失败：" + e.message);
+  } finally {
+    fbBusy = false;
+    el("fbInput").disabled = false;
+    el("fbSubmit").disabled = false; el("fbSubmit").textContent = "重新分析";
+  }
+}
+
 // ── Agent 快捷入口 ───────────────────────────────────────────────────
 function goToAgentCreate() {
   const goal = el("agentGoal").value.trim();
@@ -985,6 +1159,10 @@ el("agentGo").addEventListener("click", goToAgentCreate);
 el("agentGoal").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") goToAgentCreate(); });
 el("runModalClose").addEventListener("click", closeRunViewer);
 el("runModalOverlay").addEventListener("click", (e) => { if (e.target.id === "runModalOverlay") closeRunViewer(); });
+el("fbSubmit").addEventListener("click", submitFeedback);
+el("fbModalClose").addEventListener("click", closeFeedbackModal);
+el("feedbackOverlay").addEventListener("click", (e) => { if (e.target.id === "feedbackOverlay") closeFeedbackModal(); });
+el("fbInput").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") submitFeedback(); });
 el("themeToggle").addEventListener("click", toggleTheme);
 
 buildCards(); health(); loadRuns(); loadAuthState();

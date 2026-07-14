@@ -46,9 +46,9 @@ function NavRail({ view, setView, agentsCount }) {
       ))}
       <div className="navrail-spacer" />
       <div className="nav-divider" />
-      <div className="nav-footnote" title="本次迭代范围：AGENTS · 创建 / 删除">
+      <div className="nav-footnote" title="Hermes Console · Agent 中台">
         {Icon.info}
-        <span className="nav-tip">本次迭代范围<br />AGENTS · 创建 / 删除</span>
+        <span className="nav-tip">Hermes Console<br />Agent 中台</span>
       </div>
     </nav>
   );
@@ -67,7 +67,9 @@ function NavRail({ view, setView, agentsCount }) {
 // place that says what each status means.
 const PV_STATUS_STYLE = { '进行中': 'running', '排队暂停': 'paused', '需关注': 'failed', '已完成': 'done' };
 const PV_STATUSES = ['进行中', '排队暂停', '需关注', '已完成'];
-const PV_STAGE_LABEL = { req: '需求分析', prd: 'PRD 编写', proto: '原型设计', done: '已完成' };
+// Doc E ⑤：宣传方案段并入 stage 映射。后端 stage 字段兼容 promo 与中文 '宣传方案'
+// 两种写法（未命中时下方 `|| p.stage` 仍会原样显示，不至于空白）。
+const PV_STAGE_LABEL = { req: '需求分析', prd: 'PRD 编写', proto: '原型设计', promo: '宣传方案', '宣传方案': '宣传方案', done: '已完成' };
 
 function pvFormatDuration(seconds) {
   if (seconds == null || !isFinite(seconds)) return '—';
@@ -105,12 +107,14 @@ function pvOwner(owner) {
   };
 }
 
-const STAGE_INDEX = { req: 0, prd: 1, proto: 2, done: 3 };
+// Doc E ⑤：四段管线 req→prd→proto→promo（done 落在所有阶段点之后 → 全亮）。
+// 兼容后端把 stage 写成中文 '宣传方案' 的情形。
+const STAGE_INDEX = { req: 0, prd: 1, proto: 2, promo: 3, '宣传方案': 3, done: 4, '已完成': 4 };
 
 function MiniPipeline({ project }) {
   const idx = STAGE_INDEX[project.stage] ?? 0;
   const styleStatus = PV_STATUS_STYLE[project.status] || project.status;
-  const stages = ['req', 'prd', 'proto'];
+  const stages = ['req', 'prd', 'proto', 'promo'];
   return (
     <div className="mini-pipe">
       {stages.map((s, i) => {
@@ -282,7 +286,7 @@ function ProjectsView({ projects = [], projectsLoaded = false, projectsError = n
       <div className="proj-head">
         <div className="proj-head-l">
           <h1>项目</h1>
-          <p>所有由 Hermes Pipeline 驱动的工作流。新建项目将依次经过 需求分析 → PRD → 原型 三阶段。</p>
+          <p>所有由 Hermes Pipeline 驱动的工作流。新建项目将依次经过 需求分析 → PRD → 原型 → 宣传方案 四阶段。</p>
         </div>
         <div className="proj-head-r">
           <button className="hdr-btn">导入需求</button>

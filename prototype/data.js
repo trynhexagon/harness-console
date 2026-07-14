@@ -31,6 +31,30 @@ window.HERMES_AGENTS = [
     skills: 14,
     runs: 132,
   },
+  // Doc E ⑨：新增两内置 Agent 的 settings 演示卡（供 settings-view 的
+  // ModelsSection 渲染每 Agent 模型配置）。id 需与 settings-view.jsx
+  // ModelsSection 的 models 默认键一致（promo / feedback），否则会索引 undefined。
+  // skills/runs 为演示数值，与 mock 其余条目同为占位。
+  {
+    id: 'promo',
+    name: '宣传方案 Agent',
+    code: 'PRM-05',
+    role: 'Promo Planner',
+    desc: '把原型描述转成宣传方案包：分镜脚本、视频参数与发布渠道建议',
+    color: 'oklch(0.62 0.14 80)',
+    skills: 9,
+    runs: 0,
+  },
+  {
+    id: 'feedback',
+    name: '反馈分析 Agent',
+    code: 'FBK-06',
+    role: 'Feedback Analyst',
+    desc: '对真实用户反馈做主题聚类与情感分析，逐条回链需求生成改进意见',
+    color: 'oklch(0.55 0.16 320)',
+    skills: 7,
+    runs: 0,
+  },
 ];
 
 // SUPERSEDED (Wave 3, FR-D2): the old Console view rendered a MemoryInspector

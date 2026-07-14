@@ -274,7 +274,7 @@ function Header({ project, view, onBackToProjects, theme, onToggleTheme, me, onA
     <header className="hdr">
       <div className="hdr-brand">
         <div className="hdr-logo">H</div>
-        <div className="hdr-title">HERMES<span className="v">v0.6.3-monitor</span></div>
+        <div className="hdr-title">HERMES<span className="v">v0.6.4-monitor</span></div>
       </div>
       <nav className="pagenav">
         <a className="pn" href="/">Live Pipeline</a>
@@ -778,13 +778,19 @@ function cmRunStatusClass(s) {
 // 真实后端的图谱产物 type 是细分值（实测 diagram_flow；按 FR-D1 三型推断还会
 // 有 diagram_business/diagram_product 一类）——所有 diagram* 前缀统一归"图谱"，
 // 徽章配色也共用 .diagram 修饰类（见 cmArtifactTypeClass）。
+// Doc E 新增两类：feedback_report（反馈分析·文档类）与 promo*（宣传方案，前缀
+// 匹配 promo_plan/promo）——各给独立配色徽章（feedback=紫系、promo=琥珀系）。
 function cmArtifactTypeLabel(t) {
   if (t === 'doc') return '文档';
   if (t === 'pdf') return 'PDF';
+  if (t === 'feedback_report') return '反馈分析';
+  if (t && String(t).indexOf('promo') === 0) return '宣传方案';
   if (t && String(t).indexOf('diagram') === 0) return '图谱';
   return (t || '—');
 }
 function cmArtifactTypeClass(t) {
+  if (t === 'feedback_report') return 'feedback';
+  if (t && String(t).indexOf('promo') === 0) return 'promo';
   if (t && String(t).indexOf('diagram') === 0) return 'diagram';
   return t || '';
 }
@@ -875,7 +881,9 @@ function hzArtifactKind(artifact) {
   if (/\.(md|markdown|txt)$/i.test(fn)) return 'text';
   const t = artifact && artifact.type;
   if (t && String(t).indexOf('diagram') === 0) return 'image'; // diagram / diagram_flow / diagram_* 细分值
-  if (t === 'doc') return 'text';
+  // Doc E：feedback_report 与 promo*（宣传方案）都是 markdown 文档 → 归文本，
+  // 走 MdLite 渲染（与 doc 同款查看/打印/PDF 操作组）。
+  if (t === 'doc' || t === 'feedback_report' || (t && String(t).indexOf('promo') === 0)) return 'text';
   if (t === 'pdf') return 'pdf';
   return 'probe'; // 后缀与 type 都判不出 → fetch 后按 content-type 兜底
 }

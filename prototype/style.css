@@ -2309,6 +2309,12 @@ button { font-family: inherit; }
 .cm-artifact-type-badge.diagram { color: oklch(0.55 0.16 300); border-color: oklch(0.55 0.16 300); background: oklch(0.55 0.16 300 / 0.1); }
 [data-theme="dark"] .cm-artifact-type-badge.diagram { color: oklch(0.76 0.13 300); border-color: oklch(0.76 0.13 300); }
 .cm-artifact-type-badge.pdf { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+/* Doc E ⑥：promo=琥珀系（gold-amber, hue 80，与 pdf 的 accent-orange/hue 55 拉开），
+   feedback=紫系（plum, hue 320，与 diagram 的 violet/hue 300 拉开）。双主题各调亮度。 */
+.cm-artifact-type-badge.promo { color: oklch(0.58 0.13 80); border-color: oklch(0.58 0.13 80); background: oklch(0.58 0.13 80 / 0.12); }
+[data-theme="dark"] .cm-artifact-type-badge.promo { color: oklch(0.80 0.13 82); border-color: oklch(0.80 0.13 82); }
+.cm-artifact-type-badge.feedback { color: oklch(0.53 0.19 320); border-color: oklch(0.53 0.19 320); background: oklch(0.53 0.19 320 / 0.12); }
+[data-theme="dark"] .cm-artifact-type-badge.feedback { color: oklch(0.78 0.15 320); border-color: oklch(0.78 0.15 320); }
 .cm-artifact-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--ink-2); transition: color 0.1s; }
 .cm-artifact-time { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
 
