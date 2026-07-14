@@ -134,6 +134,17 @@
   .diagram-view-seg button + button { border-left:1px solid var(--line); }
   .diagram-view-seg button.on { background:var(--invert-bg); color:var(--invert-ink); }
 
+  /* ── 宣传动画 (Doc E, FR-E1b)：与图谱生成同结构（复用 .arch-box / .arch-status /
+     .arch-result），预览沿用 .arch-result object 的白底容器，额外锁 1280×720
+     (16:9) 比例、宽度自适应——object 无内建高度时会塌成默认小框，aspect-ratio
+     兜底。 ─────────────────────────────────────────────────────────────── */
+  .promo-sub { font-size:11.5px; color:var(--sub); margin:0 0 10px; line-height:1.55; }
+  .arch-result object.promo-anim { aspect-ratio:1280 / 720; height:auto; }
+  /* 成片交付包：动画播放区下方的 remotion-ready 交付件下载区（SVG/PNG/SRT/配音稿）。 */
+  .promo-pkg { margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); }
+  .promo-pkg-head { font-weight:600; font-size:12px; margin-bottom:8px; color:var(--ink); }
+  .promo-pkg-note { font-size:11px; color:var(--sub); margin-top:8px; line-height:1.5; }
+
   /* ── Run artifact rows (Wave 3: every artifact for a run is now listed —
      not just the first "doc" one — so diagram-type artifacts are viewable
      from 历史 RUNS too). .run-row .act below already has flex-wrap:wrap +
@@ -144,6 +155,10 @@
   .run-artifact-type { font-size:10px; color:var(--sub); font-family:monospace; }
   .run-artifact-none { color:var(--sub); font-size:11px; }
   .run-modal-img { max-width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; display:block; margin:0 auto; }
+  /* SVG 产物在查看器里走 <object>（不是 <img>）：<img> 会冻结 SVG 内的 CSS
+     @keyframes / 部分 SMIL（宣传动画与动态图谱会静止）；<object> 给完整文档
+     上下文让动画自动播放。白底同 .run-modal-img（服务端按白画布渲染）。 */
+  .run-modal-obj { width:100%; max-width:100%; min-height:220px; border:1px solid var(--line); border-radius:6px; background:#fff; display:block; margin:0 auto; }
 
   /* ── Runs history (collapsible) ───────────────────────────────────── */
   .runs-section { margin-top:28px; border:1px solid var(--line); border-radius:12px; background:var(--card); overflow:hidden; }
@@ -188,6 +203,17 @@
   .run-modal-body .md-rule { border:0; border-top:1px solid var(--line); margin:12px 0; }
 
   /* ── T2 (Doc E, FR-E2): 反馈分析 modal（复用 .run-modal 外壳）+ 轻量 toast ── */
+  /* 双模式切换（粘贴用户反馈 / AI 校验检查，Doc E FR-E2b）：段位钮沿用图谱
+     type-chip 的选中观感（反色底），AI 说明卡走 card 变量，双主题自适应。 */
+  .fb-mode-row { display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; }
+  .fb-mode-btn { font:inherit; font-size:12.5px; font-weight:600; padding:7px 15px; border-radius:20px; cursor:pointer;
+                 border:1px solid var(--line); background:var(--bg); color:var(--sub); }
+  .fb-mode-btn:hover { border-color:var(--green); color:var(--ink); }
+  .fb-mode-btn.on { background:var(--invert-bg); color:var(--invert-ink); border-color:var(--invert-bg); }
+  .fb-mode-btn:disabled { opacity:.5; cursor:default; }
+  .fb-ai-card { border:1px solid var(--line); border-radius:10px; background:var(--card); padding:14px 16px; margin:0 0 4px; }
+  .fb-ai-desc { margin:0; font-size:13.5px; line-height:1.75; color:var(--ink); }
+  .fb-ai-desc b { color:var(--green); }
   .fb-desc { color:var(--sub); font-size:13px; margin:0 0 12px; line-height:1.65; }
   .fb-input { width:100%; border:1px solid var(--line); border-radius:10px; padding:11px 13px; font:inherit; font-size:13.5px; resize:vertical; min-height:120px; background:var(--panel); color:var(--ink); }
   .fb-actions { display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap; }
@@ -252,6 +278,7 @@
 
   <div id="persisted" class="persisted-banner"></div>
   <div id="archBox" class="arch-box"></div>
+  <div id="promoBox" class="arch-box"></div>
 
   <details class="runs-section" id="runsSection">
     <summary>历史 RUNS <span id="runsCount" class="runs-count"></span></summary>
@@ -282,11 +309,27 @@
       <button id="fbModalClose" class="run-modal-close">✕</button>
     </div>
     <div class="run-modal-body">
-      <p class="fb-desc">粘贴真实用户反馈，逐条分析并生成改进意见——系统会做主题聚类，并尽量把每条意见回链到对应需求条目。</p>
-      <textarea id="fbInput" class="fb-input" placeholder="把用户的真实反馈粘进来——一条或多条都行，每条一行更清晰…"></textarea>
-      <div class="fb-actions">
-        <button id="fbSubmit" class="fb-submit">开始分析</button>
-        <span class="hint" style="margin:0">仅分析你粘贴的文本，不编造数据 · ⌘/Ctrl+Enter 提交</span>
+      <!-- 双模式 (Doc E, FR-E2b)：user=粘贴真实反馈（默认）/ ai_review=AI 免输入对抗自检 -->
+      <div class="fb-mode-row">
+        <button id="fbModeUser" class="fb-mode-btn on" type="button">粘贴用户反馈</button>
+        <button id="fbModeAi" class="fb-mode-btn" type="button">AI 校验检查</button>
+      </div>
+      <div id="fbUserPane">
+        <p class="fb-desc">粘贴真实用户反馈，逐条分析并生成改进意见——系统会做主题聚类，并尽量把每条意见回链到对应需求条目。</p>
+        <textarea id="fbInput" class="fb-input" placeholder="把用户的真实反馈粘进来——一条或多条都行，每条一行更清晰…"></textarea>
+        <div class="fb-actions">
+          <button id="fbSubmit" class="fb-submit">开始分析</button>
+          <span class="hint" style="margin:0">仅分析你粘贴的文本，不编造数据 · ⌘/Ctrl+Enter 提交</span>
+        </div>
+      </div>
+      <div id="fbAiPane" style="display:none">
+        <div class="fb-ai-card">
+          <p class="fb-ai-desc"><b>无需用户数据：</b>AI 将按 <b>需求一致性 / 完整性 / 可行性 / 体验风险</b> 四维对本次产出做对抗性自检，生成改进报告。报告将明确标注为 <b>AI 自检，非用户反馈</b>。</p>
+        </div>
+        <div class="fb-actions">
+          <button id="fbReviewSubmit" class="fb-submit">开始校验</button>
+          <span class="hint" style="margin:0">不读取任何用户数据 · 报告头标注「AI 校验自检 · 非用户反馈」</span>
+        </div>
       </div>
       <div id="fbStream" class="fb-stream" style="display:none">
         <div id="fbStatus" class="fb-status"></div>
@@ -298,9 +341,9 @@
 </div>
 
 <!-- 缓存根治：?v= 与 /console/ header 版本徽章同源（components.jsx 的
-     v0.6.4-monitor）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
+     v0.6.5-monitor）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
      但浏览器 memory cache 不回源，query 参数是零依赖的可靠失效手段。 -->
-<script src="vendor/mermaid.min.js?v=0.6.4"></script>
+<script src="vendor/mermaid.min.js?v=0.6.5"></script>
 <script>
 // 四段主管线（Doc E, FR-E1）：促销/宣传段作为第 4 段追加——buildCards() 与
 // handle() 都按 stage key 通用驱动（无硬编码 3），新增一段仅需在此数组补一项。
@@ -450,6 +493,7 @@ async function run() {
   buildCards();
   el("persisted").className = "persisted-banner"; // hide any banner from a previous run
   el("archBox").className = "arch-box"; el("archBox").innerHTML = ""; // hide any arch-diagram result from a previous run
+  el("promoBox").className = "arch-box"; el("promoBox").innerHTML = ""; // hide any promo-animation result from a previous run
   currentRunId = null;
   el("run").disabled = true; el("run").textContent = "运行中…";
   try {
@@ -533,17 +577,18 @@ function showPersisted(ev) {
   projBtn.addEventListener("click", () => convertToProject(currentRunId, projBtn));
   actions.appendChild(projBtn);
 
-  // 反馈分析入口 (Doc E, FR-E2)：run 完成横幅上直接可粘贴真实用户反馈 →
-  // 结构化分析 + 改进意见，产物挂同 run。Viewer 点击时后端回 403，submitFeedback
-  // 里以 toast 兜底（不在这里按角色藏按钮——loadRuns 的历史行同款入口也保持一致）。
+  // 反馈 / 校验入口 (Doc E, FR-E2 + FR-E2b)：一个入口进 modal，里面选 user
+  // （粘贴真实反馈）或 ai_review（AI 免输入对抗自检）。Viewer 点击时后端回 403，
+  // streamFeedback 里以 toast 兜底（不在这里按角色藏按钮——历史行同款入口也一致）。
   const fbBtn = document.createElement("button");
   fbBtn.className = "secondary";
-  fbBtn.textContent = "反馈分析";
+  fbBtn.textContent = "反馈 / 校验";
   fbBtn.addEventListener("click", () => openFeedbackModal(currentRunId));
   actions.appendChild(fbBtn);
 
   box.appendChild(actions);
   initArchBox();
+  initPromoBox();
 }
 
 // ── 图谱生成入口 (Wave 3, FR-D1): 三型 chip 选择器 + 动态 checkbox，直接
@@ -720,6 +765,149 @@ function renderDiagramResult(ev, typeLabel) {
   wrap.appendChild(card);
 }
 
+// ── 宣传动画 (Doc E, FR-E1b): 与图谱生成同 SSE 信封（status/attempt/
+// check_report/done/error），独立状态区 + 独立结果区——与图谱生成互不阻塞、
+// 各自禁重复点击。生成后内联 <object> 播放动画 SVG（<img> 会冻结动画）+ 下载
+// 动画 SVG / 海报 PNG（poster 为 null 时不渲染下载链）。做成 archBox 之后的
+// 平行框（最小改动：完全复用 .arch-box/.arch-status/.arch-result 样式，不动
+// 图谱那套逻辑与状态）。──────────────────────────────────────────────────
+function initPromoBox() {
+  const box = el("promoBox");
+  box.className = "arch-box show";
+  box.innerHTML =
+    '<div class="arch-head">宣传动画</div>' +
+    '<p class="promo-sub">基于「宣传方案」段产出，自研纯 Python 渲染器出成可播放的动画 SVG + 海报 PNG（浏览器内自动播放）。</p>' +
+    '<button id="promoGenBtn" class="diagram-gen-btn">生成宣传动画</button>' +
+    '<div class="arch-status" id="promoStatusWrap"></div>' +
+    '<div id="promoResultWrap"></div>';
+  el("promoGenBtn").addEventListener("click", () => generatePromoAnimation(currentRunId));
+}
+
+// POST /api/runs/{id}/promo-animation → SSE status/attempt/check_report/done/error；
+// done{svg_artifact_id, poster_artifact_id|null, filename}；403=非 Admin/Engineer。
+async function generatePromoAnimation(runId) {
+  if (runId == null) { showToast("缺少 run_id，无法生成宣传动画"); return; }
+  const genBtn = el("promoGenBtn");
+  if (genBtn.disabled) return; // 生成中禁重复点击
+  const statusWrap = el("promoStatusWrap");
+  statusWrap.innerHTML = "";
+  el("promoResultWrap").innerHTML = "";
+  genBtn.disabled = true; genBtn.textContent = "生成中…";
+
+  function addLine(text, cls) {
+    const d = document.createElement("div");
+    d.className = "arch-status-line" + (cls ? " " + cls : "");
+    d.textContent = text;
+    statusWrap.appendChild(d);
+    statusWrap.scrollTop = statusWrap.scrollHeight;
+  }
+
+  try {
+    const resp = await hzFetch("/api/runs/" + encodeURIComponent(runId) + "/promo-animation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    if (resp.status === 403) { addLine("✗ 仅 Admin/Engineer 可生成宣传动画", "err"); showToast("只读/受限账号无法生成宣传动画（需 Admin/Engineer）"); throw new Error("__handled__"); }
+    if (!resp.ok || !resp.body) { addLine("✗ 生成失败：HTTP " + resp.status, "err"); showToast("宣传动画生成失败：HTTP " + resp.status); throw new Error("__handled__"); }
+    const reader = resp.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    while (true) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
+        if (!line.startsWith("data:")) continue;
+        let ev; try { ev = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+        if (ev.type === "status") addLine(ev.text || "");
+        else if (ev.type === "attempt") addLine("第 " + ev.n + " 次尝试…");
+        else if (ev.type === "check_report") {
+          const failures = Array.isArray(ev.failures) ? ev.failures : [];
+          addLine((ev.passed ? "✓ " : "· ") + "确定性检查 " + (ev.passed ? "全部通过" : (failures.length + " 项未通过，重试中")), ev.passed ? "ok" : "");
+          failures.forEach((f) => addLine("  · " + (typeof f === "string" ? f : JSON.stringify(f))));
+        } else if (ev.type === "done") {
+          addLine("✓ 宣传动画已生成：" + (ev.filename || ""), "ok");
+          renderPromoResult(ev);
+          loadRuns(); // 历史 RUNS 的产物行立即能看到新产物
+        } else if (ev.type === "error") {
+          addLine("✗ 生成失败：" + (ev.message || "未知错误"), "err");
+          showToast("宣传动画生成出错：" + (ev.message || "未知错误"));
+        }
+        // any other/unknown event type is silently ignored (forward-compatible)
+      }
+    }
+  } catch (e) {
+    if (e.message !== "__handled__") { addLine("✗ 连接失败：" + e.message, "err"); showToast("宣传动画生成失败：" + e.message); }
+  } finally {
+    genBtn.disabled = false; genBtn.textContent = "生成宣传动画";
+  }
+}
+
+// done → 展示区：产物名徽章 + 内联 <object> 播放动画 SVG（沿用图谱动态预览的
+// object 模式与 .arch-result 容器样式，1280×720 比例自适应宽度）+ 「下载动画
+// SVG」「海报 PNG」链接（poster_artifact_id 为 null 时不渲染海报链）。
+function renderPromoResult(ev) {
+  const wrap = el("promoResultWrap");
+  wrap.innerHTML = "";
+  const card = document.createElement("div");
+  card.className = "arch-result";
+
+  if (ev.filename) {
+    const badges = document.createElement("div");
+    badges.className = "arch-result-badges";
+    const nameBadge = document.createElement("span");
+    nameBadge.className = "tag";
+    nameBadge.textContent = ev.filename;
+    badges.appendChild(nameBadge);
+    card.appendChild(badges);
+  }
+
+  if (ev.svg_artifact_id != null) {
+    const holder = document.createElement("div");
+    holder.className = "promo-anim-holder";
+    const obj = document.createElement("object");
+    obj.type = "image/svg+xml";
+    obj.className = "promo-anim";
+    obj.setAttribute("aria-label", ev.filename || "宣传动画");
+    obj.data = "/api/artifacts/" + encodeURIComponent(ev.svg_artifact_id);
+    holder.appendChild(obj);
+    card.appendChild(holder);
+  }
+
+  // 成片交付包（追加）：四件 remotion-ready 交付件（动画 SVG / 海报 PNG / 字幕 SRT /
+  // 配音稿 MD），放在动画播放区下方；done 事件里为 null 的产物不渲染其链接。
+  const pkg = document.createElement("div");
+  pkg.className = "promo-pkg";
+  const pkgHead = document.createElement("div");
+  pkgHead.className = "promo-pkg-head";
+  pkgHead.textContent = "成片交付包";
+  pkg.appendChild(pkgHead);
+
+  const links = document.createElement("div");
+  links.className = "arch-result-actions";
+  function addPkgLink(id, label) {
+    if (id == null) return; // null 项不渲染
+    const a = document.createElement("a");
+    a.textContent = label;
+    a.href = "/api/artifacts/" + encodeURIComponent(id) + "/download";
+    a.setAttribute("download", "");
+    links.appendChild(a);
+  }
+  addPkgLink(ev.svg_artifact_id, "下载动画 SVG");
+  addPkgLink(ev.poster_artifact_id, "海报 PNG");
+  addPkgLink(ev.srt_artifact_id, "字幕 SRT");
+  addPkgLink(ev.voice_artifact_id, "配音稿 MD");
+  pkg.appendChild(links);
+
+  const note = document.createElement("div");
+  note.className = "promo-pkg-note";
+  note.textContent = "配合本机 remotion-video skill 可渲染带配音字幕的成片。";
+  pkg.appendChild(note);
+
+  card.appendChild(pkg);
+  wrap.appendChild(card);
+}
+
 // ── 转为项目 (M3, FR-A6): idempotent — a second click just navigates ──
 // requestConvertToProject() is the shared API call + 文案逻辑 (same endpoint,
 // body, and success/failure shape) reused by both the persisted-banner button
@@ -872,11 +1060,12 @@ async function loadRuns() {
         convBtn.addEventListener("click", () => convertRunRowToProject(run.id, convBtn));
         act.appendChild(convBtn);
       }
-      // 反馈分析入口 (Doc E, FR-E2)：已完成的 run 无论是否已转项目都能触发——
-      // 刷新页面后 persisted 横幅消失，历史行是它唯一的持久入口。
+      // 反馈 / 校验入口 (Doc E, FR-E2 + FR-E2b)：已完成的 run 无论是否已转项目都能
+      // 触发——刷新页面后 persisted 横幅消失，历史行是它唯一的持久入口。进 modal 后
+      // 再选 user（粘贴真实反馈）/ ai_review（AI 免输入自检）。
       if (status === "done") {
         const fbBtn = document.createElement("button");
-        fbBtn.textContent = "反馈分析";
+        fbBtn.textContent = "反馈 / 校验";
         fbBtn.addEventListener("click", () => openFeedbackModal(run.id));
         act.appendChild(fbBtn);
       }
@@ -903,7 +1092,21 @@ async function openRunViewer(artifactId, filename) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const ct = r.headers.get("content-type") || "";
     el("runModalTitle").textContent = filename || ("产物 #" + artifactId);
-    if (ct.indexOf("image") >= 0 || /\.(svg|png)$/i.test(filename || "")) {
+    // SVG（含宣传动画 promo_animation / 动态图谱）走 <object>：<img> 是"静态图像
+    // 上下文"，部分浏览器冻结 SVG 内的 CSS @keyframes / SMIL；<object> 给完整文档
+    // 上下文让动画自动播放。PNG 等位图（含海报 _poster.png）仍用 <img>。
+    if (ct.indexOf("svg") >= 0 || /\.svg$/i.test(filename || "")) {
+      const body = el("runModalBody");
+      body.innerHTML = "";
+      const obj = document.createElement("object");
+      obj.type = "image/svg+xml";
+      obj.className = "run-modal-obj";
+      obj.setAttribute("aria-label", filename || "产物");
+      obj.data = "/api/artifacts/" + encodeURIComponent(artifactId);
+      body.appendChild(obj);
+      return;
+    }
+    if (ct.indexOf("image") >= 0 || /\.png$/i.test(filename || "")) {
       const body = el("runModalBody");
       body.innerHTML = "";
       const img = document.createElement("img");
@@ -1049,18 +1252,43 @@ function showToast(msg) {
   hzToastTimer = setTimeout(() => { t.classList.remove("show"); }, 3200);
 }
 
-// ── 反馈分析 (Doc E, FR-E2) ───────────────────────────────────────────────
-// POST /api/runs/{run_id}/feedback {feedback_text} → SSE：
-//   status{text} / content{delta} / done{artifact_id,filename,version} / error{message}
-//   400=空文本/畸形 json · 403=Viewer · 404=跨租户 —— 均以 toast 兜底，不崩。
+// ── 反馈 / 校验 (Doc E, FR-E2 + FR-E2b) ─────────────────────────────────────
+// POST /api/runs/{run_id}/feedback，body 二选一（一个入口进 modal 再选模式）：
+//   {mode:"user", feedback_text} —— 粘贴真实用户反馈（默认，现有流程）
+//   {mode:"ai_review"}           —— AI 免输入，按 需求一致性/完整性/可行性/体验风险
+//                                    四维对该 run 产出对抗自检；报告头标注「非用户反馈」
+// → SSE：status{text} / content{delta} / done{artifact_id,filename,version} / error{message}
+//   400=空文本(user)/invalid_mode · 403=非 Admin/Engineer/Reviewer · 404=跨租户
+//   —— 均以 toast 兜底，不崩。两模式共用下方 stream/done 展示区。
 let fbRunId = null;
 let fbBusy = false;
+let fbMode = "user"; // "user" | "ai_review"
+
+// 段位钮切换：流式进行中禁切（fbBusy 守卫）；切模式清空上一模式的流式/结果区。
+function setFbMode(mode) {
+  if (fbBusy) return;
+  fbMode = mode;
+  el("fbModeUser").classList.toggle("on", mode === "user");
+  el("fbModeAi").classList.toggle("on", mode === "ai_review");
+  el("fbUserPane").style.display = mode === "user" ? "" : "none";
+  el("fbAiPane").style.display = mode === "ai_review" ? "" : "none";
+  el("fbStream").style.display = "none"; el("fbStatus").textContent = ""; el("fbContent").textContent = "";
+  el("fbDone").style.display = "none"; el("fbDone").innerHTML = "";
+  if (mode === "user") setTimeout(() => el("fbInput").focus(), 0);
+}
+
 function openFeedbackModal(runId) {
-  if (runId == null) { showToast("缺少 run_id，无法发起反馈分析"); return; }
+  if (runId == null) { showToast("缺少 run_id，无法发起反馈 / 校验"); return; }
   fbRunId = runId;
-  el("fbModalTitle").textContent = "反馈分析 · Run #" + runId;
+  el("fbModalTitle").textContent = "反馈 / 校验 · Run #" + runId;
   el("fbInput").value = ""; el("fbInput").disabled = false;
   el("fbSubmit").disabled = false; el("fbSubmit").textContent = "开始分析";
+  el("fbReviewSubmit").disabled = false; el("fbReviewSubmit").textContent = "开始校验";
+  el("fbModeUser").disabled = false; el("fbModeAi").disabled = false;
+  // 每次打开重置到 user 模式（默认），并清空流式/结果区
+  fbMode = "user";
+  el("fbModeUser").classList.add("on"); el("fbModeAi").classList.remove("on");
+  el("fbUserPane").style.display = ""; el("fbAiPane").style.display = "none";
   el("fbStream").style.display = "none"; el("fbStatus").textContent = ""; el("fbContent").textContent = "";
   el("fbDone").style.display = "none"; el("fbDone").innerHTML = "";
   el("feedbackOverlay").style.display = "flex";
@@ -1071,10 +1299,12 @@ function closeFeedbackModal() { el("feedbackOverlay").style.display = "none"; }
 function fbRenderDone(ev) {
   const done = el("fbDone");
   done.style.display = "flex"; done.innerHTML = "";
+  // 文件名优先判 AI 校验（AI校验报告_vN.md），兜底看当前模式——标签不混淆两种来源。
+  const isAi = /AI校验|ai[_-]?review/i.test(ev.filename || "") || fbMode === "ai_review";
   const version = ev.version != null ? " v" + ev.version : "";
   const label = document.createElement("span");
   label.className = "fb-done-label";
-  label.innerHTML = "✓ 反馈分析已生成 <b>" + escapeHtml((ev.filename || "反馈分析") + version) + "</b>";
+  label.innerHTML = "✓ " + (isAi ? "AI 校验报告" : "反馈分析") + "已生成 <b>" + escapeHtml((ev.filename || (isAi ? "AI校验报告" : "反馈分析")) + version) + "</b>";
   done.appendChild(label);
   const acts = document.createElement("div");
   acts.className = "fb-done-actions";
@@ -1097,26 +1327,41 @@ function fbRenderDone(ev) {
   done.appendChild(acts);
 }
 
-async function submitFeedback() {
-  if (fbBusy) return; // 提交中禁重复
+// 提交入口按模式分流后走同一 streamFeedback：user 需非空文本校验，ai_review 免输入。
+function submitFeedback() {
+  if (fbBusy) return;
   const text = el("fbInput").value.trim();
   if (!text) { el("fbInput").focus(); showToast("请先粘贴用户反馈文本"); return; }
-  if (fbRunId == null) { showToast("缺少 run_id，无法发起反馈分析"); return; }
+  streamFeedback({ mode: "user", feedback_text: text });
+}
+function submitAiReview() {
+  if (fbBusy) return;
+  streamFeedback({ mode: "ai_review" });
+}
+
+async function streamFeedback(body) {
+  if (fbBusy) return; // 提交中禁重复
+  if (fbRunId == null) { showToast("缺少 run_id，无法发起反馈 / 校验"); return; }
+  const isAi = body.mode === "ai_review";
+  const what = isAi ? "AI 校验" : "反馈分析";
+  const activeBtn = isAi ? el("fbReviewSubmit") : el("fbSubmit");
   fbBusy = true;
-  el("fbSubmit").disabled = true; el("fbSubmit").textContent = "分析中…";
+  el("fbSubmit").disabled = true; el("fbReviewSubmit").disabled = true;
+  el("fbModeUser").disabled = true; el("fbModeAi").disabled = true;
   el("fbInput").disabled = true;
+  activeBtn.textContent = isAi ? "校验中…" : "分析中…";
   el("fbStream").style.display = "block";
   el("fbStatus").textContent = ""; el("fbContent").textContent = "";
   el("fbDone").style.display = "none"; el("fbDone").innerHTML = "";
   let contentBuf = "";
   try {
     const resp = await hzFetch("/api/runs/" + encodeURIComponent(fbRunId) + "/feedback", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ feedback_text: text })
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
     });
-    if (resp.status === 400) { showToast("反馈文本为空或格式不正确"); throw new Error("__handled__"); }
-    if (resp.status === 403) { showToast("只读账号（Viewer）无法运行反馈分析"); throw new Error("__handled__"); }
+    if (resp.status === 400) { showToast(isAi ? "校验请求无效（invalid_mode）" : "反馈文本为空或格式不正确"); throw new Error("__handled__"); }
+    if (resp.status === 403) { showToast("当前账号无权运行" + what + "（需 Admin/Engineer/Reviewer）"); throw new Error("__handled__"); }
     if (resp.status === 404) { showToast("找不到该 Run（可能不属于当前租户）"); throw new Error("__handled__"); }
-    if (!resp.ok || !resp.body) { showToast("反馈分析失败：HTTP " + resp.status); throw new Error("__handled__"); }
+    if (!resp.ok || !resp.body) { showToast(what + "失败：HTTP " + resp.status); throw new Error("__handled__"); }
     const reader = resp.body.getReader(); const dec = new TextDecoder(); let buf = "";
     while (true) {
       const { value, done } = await reader.read(); if (done) break;
@@ -1133,16 +1378,18 @@ async function submitFeedback() {
           if (el("fbStream").parentElement) el("fbStream").parentElement.scrollTop = el("fbStream").parentElement.scrollHeight;
         }
         else if (ev.type === "done") { fbRenderDone(ev); loadRuns(); }
-        else if (ev.type === "error") { showToast("反馈分析出错：" + (ev.message || "未知错误")); }
+        else if (ev.type === "error") { showToast(what + "出错：" + (ev.message || "未知错误")); }
         // 其它/未知事件静默忽略（前向兼容）
       }
     }
   } catch (e) {
-    if (e.message !== "__handled__") showToast("反馈分析失败：" + e.message);
+    if (e.message !== "__handled__") showToast(what + "失败：" + e.message);
   } finally {
     fbBusy = false;
+    el("fbModeUser").disabled = false; el("fbModeAi").disabled = false;
     el("fbInput").disabled = false;
     el("fbSubmit").disabled = false; el("fbSubmit").textContent = "重新分析";
+    el("fbReviewSubmit").disabled = false; el("fbReviewSubmit").textContent = "重新校验";
   }
 }
 
@@ -1159,7 +1406,10 @@ el("agentGo").addEventListener("click", goToAgentCreate);
 el("agentGoal").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") goToAgentCreate(); });
 el("runModalClose").addEventListener("click", closeRunViewer);
 el("runModalOverlay").addEventListener("click", (e) => { if (e.target.id === "runModalOverlay") closeRunViewer(); });
+el("fbModeUser").addEventListener("click", () => setFbMode("user"));
+el("fbModeAi").addEventListener("click", () => setFbMode("ai_review"));
 el("fbSubmit").addEventListener("click", submitFeedback);
+el("fbReviewSubmit").addEventListener("click", submitAiReview);
 el("fbModalClose").addEventListener("click", closeFeedbackModal);
 el("feedbackOverlay").addEventListener("click", (e) => { if (e.target.id === "feedbackOverlay") closeFeedbackModal(); });
 el("fbInput").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") submitFeedback(); });

@@ -274,7 +274,7 @@ function Header({ project, view, onBackToProjects, theme, onToggleTheme, me, onA
     <header className="hdr">
       <div className="hdr-brand">
         <div className="hdr-logo">H</div>
-        <div className="hdr-title">HERMES<span className="v">v0.6.4-monitor</span></div>
+        <div className="hdr-title">HERMES<span className="v">v0.6.5-monitor</span></div>
       </div>
       <nav className="pagenav">
         <a className="pn" href="/">Live Pipeline</a>
@@ -778,18 +778,22 @@ function cmRunStatusClass(s) {
 // 真实后端的图谱产物 type 是细分值（实测 diagram_flow；按 FR-D1 三型推断还会
 // 有 diagram_business/diagram_product 一类）——所有 diagram* 前缀统一归"图谱"，
 // 徽章配色也共用 .diagram 修饰类（见 cmArtifactTypeClass）。
-// Doc E 新增两类：feedback_report（反馈分析·文档类）与 promo*（宣传方案，前缀
-// 匹配 promo_plan/promo）——各给独立配色徽章（feedback=紫系、promo=琥珀系）。
+// Doc E 新增：feedback_report（反馈分析·文档类）、promo_plan/promo*（宣传方案）、
+// promo_animation（宣传动画·可播放 SVG，FR-E1b）——各给独立配色徽章
+// （feedback=紫系、promo=琥珀系、promo_animation=青/accent 系，与琥珀拉开）。
+// ⚠️ promo_animation 必须先于 `promo` 前缀判定命中，否则会被吞成"宣传方案"。
 function cmArtifactTypeLabel(t) {
   if (t === 'doc') return '文档';
   if (t === 'pdf') return 'PDF';
   if (t === 'feedback_report') return '反馈分析';
+  if (t === 'promo_animation') return '宣传动画';
   if (t && String(t).indexOf('promo') === 0) return '宣传方案';
   if (t && String(t).indexOf('diagram') === 0) return '图谱';
   return (t || '—');
 }
 function cmArtifactTypeClass(t) {
   if (t === 'feedback_report') return 'feedback';
+  if (t === 'promo_animation') return 'promo-anim';
   if (t && String(t).indexOf('promo') === 0) return 'promo';
   if (t && String(t).indexOf('diagram') === 0) return 'diagram';
   return t || '';
@@ -878,11 +882,16 @@ function CmArtifactRow({ artifact, onOpen }) {
 function hzArtifactKind(artifact) {
   const fn = String((artifact && artifact.filename) || '');
   if (/\.(svg|png)$/i.test(fn)) return 'image';
-  if (/\.(md|markdown|txt)$/i.test(fn)) return 'text';
+  // .srt（字幕）与 .md/.txt 一样归文本 → MdLite 按纯文本显示即可（成片交付包件）。
+  if (/\.(md|markdown|txt|srt)$/i.test(fn)) return 'text';
   const t = artifact && artifact.type;
   if (t && String(t).indexOf('diagram') === 0) return 'image'; // diagram / diagram_flow / diagram_* 细分值
-  // Doc E：feedback_report 与 promo*（宣传方案）都是 markdown 文档 → 归文本，
-  // 走 MdLite 渲染（与 doc 同款查看/打印/PDF 操作组）。
+  // Doc E FR-E1b：promo_animation 的 svg=动画、png=海报，都是图片（svg 走 <object>
+  // 自动播放）；必须先于下面 promo* 的文本兜底命中，否则会被当成 markdown。
+  if (t === 'promo_animation') return 'image';
+  // Doc E：feedback_report、promo_plan/promo*（宣传方案）、promo_voice（配音稿）都是
+  // markdown 文档 → 归文本，走 MdLite 渲染（与 doc 同款查看/打印/PDF 操作组）。
+  // promo_voice 由下面的 promo* 前缀命中 → 文本（文档）。
   if (t === 'doc' || t === 'feedback_report' || (t && String(t).indexOf('promo') === 0)) return 'text';
   if (t === 'pdf') return 'pdf';
   return 'probe'; // 后缀与 type 都判不出 → fetch 后按 content-type 兜底

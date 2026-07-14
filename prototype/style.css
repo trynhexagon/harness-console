@@ -2315,6 +2315,10 @@ button { font-family: inherit; }
 [data-theme="dark"] .cm-artifact-type-badge.promo { color: oklch(0.80 0.13 82); border-color: oklch(0.80 0.13 82); }
 .cm-artifact-type-badge.feedback { color: oklch(0.53 0.19 320); border-color: oklch(0.53 0.19 320); background: oklch(0.53 0.19 320 / 0.12); }
 [data-theme="dark"] .cm-artifact-type-badge.feedback { color: oklch(0.78 0.15 320); border-color: oklch(0.78 0.15 320); }
+/* Doc E FR-E1b：promo_animation=青/teal 系（hue 195，与 promo 的琥珀/hue 80、
+   diagram 的 violet/hue 300、feedback 的 plum/hue 320 都拉开），双主题各调亮度。 */
+.cm-artifact-type-badge.promo-anim { color: oklch(0.56 0.11 195); border-color: oklch(0.56 0.11 195); background: oklch(0.56 0.11 195 / 0.12); }
+[data-theme="dark"] .cm-artifact-type-badge.promo-anim { color: oklch(0.80 0.11 195); border-color: oklch(0.80 0.11 195); }
 .cm-artifact-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--ink-2); transition: color 0.1s; }
 .cm-artifact-time { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
 
