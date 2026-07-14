@@ -336,7 +336,7 @@ BUILTINS: list[dict[str, Any]] = [
         "slug": "req-01", "name": "需求分析 Agent", "code": "REQ-01", "role": "Requirements Analyst",
         "desc": "从模糊业务描述中提炼用户故事、场景与边界条件。", "runtime": "hermes", "version": "1.4.0",
         "created_label": "2026-05-13 迁移登记", "seed_created_at": "2026-05-13T09:00:00+08:00",
-        "purpose": "从模糊业务描述中提炼用户故事、场景与边界条件，作为三段流水线第 1 段。",
+        "purpose": "从模糊业务描述中提炼用户故事、场景与边界条件，作为四段流水线第 1 段。",
         "system": "你是一位资深产品经理。用中文、结构化、克制地输出，不要客套话。",
         "points": ["目标用户 / 核心痛点", "关键功能（P0 / P1）", "成功指标 / 主要风险"],
         "pos": "req → prd → proto 之首；产出并入下一段上下文（字符串拼接，Doc A §3.1）。",
@@ -357,7 +357,7 @@ BUILTINS: list[dict[str, Any]] = [
         "purpose": "依据 PRD 输出可交互低保真原型的文字描述与组件结构。",
         "system": "你是一位产品设计师，用文字描述界面与交互原型。用中文。",
         "points": ["主要页面", "核心组件", "关键交互流（清单式）"],
-        "pos": "第 3 段（收尾）；「可视化 / 代码生成」环节暂未落地（Doc A §3.3）。",
+        "pos": "第 3 段；输出供第 4 段（宣传方案）引用；「可视化 / 代码生成」环节暂未落地（Doc A §3.3）。",
     },
     {
         "slug": "dgm-00", "name": "架构图绘制 Agent", "code": "DGM-00", "role": "Architecture Diagram Generator",
@@ -369,9 +369,43 @@ BUILTINS: list[dict[str, Any]] = [
                    "只输出 JSON 本体，不要解释文字。",
         "points": ["分层结构（layers/nodes/groups/edges）", "13 项确定性校验闸（validate.py 裁定，不是模型自评）",
                    "不通过则把 report.json 具体失败项喂回重试，上限 3 次"],
-        "pos": "独立于 req/prd/proto 三段管线之外的绘图能力，挂在 Pipeline run 已产出的需求文档 Artifact 之上"
+        "pos": "独立于 req/prd/proto/promo 四段管线之外的绘图能力，挂在 Pipeline run 已产出的需求文档 Artifact 之上"
                "（FR-A4，`POST /api/runs/{id}/arch-diagram`）。",
         "changelog": "首发：arch-diagram 内核服务化",
+    },
+    {
+        "slug": "prm-05", "name": "宣传方案 Agent", "code": "PRM-05", "role": "Promo Planner",
+        "desc": "把产品需求/原型转成可落地的宣传方案包——分镜脚本 + 视频参数 + Remotion 组合代码。",
+        "runtime": "hermes", "version": "1.0.0",
+        "created_label": "2026-07-13 迭代新增", "seed_created_at": "2026-07-13T09:00:00+08:00",
+        "purpose": "作为四段流水线第 4 段（收尾）：基于前三段需求/PRD/原型，产出宣传方案包"
+                   "（目标受众与钩子 / 分镜脚本表 / 视频参数 / 仅用预置组件的 Remotion 组合代码 / "
+                   "发布渠道建议），借鉴 remotion-video 方法论但不做真实渲染。",
+        "system": "你是一位资深产品发布与增长营销策划（宣传方案师），借鉴 remotion-video 程序化视频方法论"
+                  "输出宣传方案包。用中文、结构化、克制。",
+        "points": ["目标受众与传播钩子 · 五列分镜脚本表（场景/时长/画面/口播/字幕）",
+                   "视频参数（风格 tech·minimal·energetic / 分辨率 1080p·720p·vertical 预设）",
+                   "仅用 TitleSlide/TypeWriter/MacTerminal/CodeBlock/ProgressBar 五组件的 Remotion 组合代码",
+                   "能力边界 — 做：分镜与宣传方案；不做：真实视频渲染与素材图片生成（渲染链待拍板）"],
+        "pos": "req → prd → proto → promo 之末（第 4 段收尾）；产出并入需求文档「## 宣传方案」节，不单独产 artifact。",
+        "changelog": "首发：宣传方案段服务化（FR-E1）",
+    },
+    {
+        "slug": "fbk-06", "name": "反馈分析 Agent", "code": "FBK-06", "role": "Feedback Analyst",
+        "desc": "把用户真实反馈文本做主题聚类 + 情感 + 逐条改进意见，改进点回链需求文档章节。",
+        "runtime": "hermes", "version": "1.0.0",
+        "created_label": "2026-07-13 迭代新增", "seed_created_at": "2026-07-13T09:00:00+08:00",
+        "purpose": "作为 run 上的运营回路（非管线段）：接收用户粘贴的真实反馈文本，结构化聚类 + 情感分析，"
+                   "产出逐条改进意见并回链该 run 需求文档章节，落 feedback_report 产物。严格数据诚实——"
+                   "只基于给定文本，不编造统计。",
+        "system": "你是产品反馈分析师。只基于用户提供的反馈文本做聚类与情感判断，禁止编造统计。"
+                  "用中文、结构化、克制。",
+        "points": ["反馈主题聚类 + 每主题条数与情感（仅基于给定文本）",
+                   "逐条改进意见 + 关联需求文档章节（关联不上如实标『新增诉求』）",
+                   "能力边界 — 做：结构化反馈分析与改进意见；不做：编造反馈数据 / 自动采集反馈（采集器属后续）"],
+        "pos": "运营回路，挂在 Pipeline run 上（`POST /api/runs/{id}/feedback`）；产出 feedback_report 落同 run，"
+               "usage kind=feedback。",
+        "changelog": "首发：反馈分析回路服务化（FR-E2）",
     },
 ]
 
@@ -484,11 +518,11 @@ SKILL_SYSTEM_SEEDS: list[dict[str, Any]] = [
     },
     {
         "slug": "doc-persist", "name": "doc-persist", "kind": "doc",
-        "description": "Live Pipeline 三段流式输出结束后的版本化 Markdown 落盘 + Artifact 登记。",
+        "description": "Live Pipeline 四段流式输出结束后的版本化 Markdown 落盘 + Artifact 登记。",
         "version": "1.0.0", "changelog": "沿用 M1 起的既有行为，本次入库登记",
         "content_md": _skill_md([
             "# doc-persist",
-            "## 用途\nLive Pipeline（需求分析→PRD→原型描述）三段流式输出结束后，把拼装好的完整 "
+            "## 用途\nLive Pipeline（需求分析→PRD→原型描述→宣传方案）四段流式输出结束后，把拼装好的完整 "
             "Markdown 落盘为版本化文件并登记为 `doc` 类型 Artifact——是所有下游能力（架构图/泳道图生成、"
             "PDF 导出、项目转化）的输入来源。",
             "## 端点\n无独立端点；`POST /api/pipeline/run` 的 SSE `persisted` 事件携带 `run_id`/"
@@ -1193,6 +1227,16 @@ def list_artifacts_for_run(run_id: int) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT * FROM artifact WHERE run_id=? ORDER BY id ASC", (run_id,)
     ).fetchall()
+
+
+def count_feedback_reports_for_run(run_id: int) -> int:
+    """FR-E2: 该 run 已有的 feedback_report 产物数——反馈分析落盘版本号
+    `反馈分析_v<N>.md` 的 N = 本计数 + 1（同一 run 多次反馈分析各存一版，
+    不覆盖历史，与 doc 的 version 规则同构）。"""
+    conn = get_conn()
+    return conn.execute(
+        "SELECT COUNT(*) AS n FROM artifact WHERE run_id=? AND type='feedback_report'", (run_id,)
+    ).fetchone()["n"]
 
 
 # --------------------------------------------------------------------------

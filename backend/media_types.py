@@ -9,11 +9,12 @@ but needs an `image/svg+xml` content-type — not `text/plain` — for a
 browser tab/`<img>` to treat it as an image rather than raw markup).
 
 Keyed off the file *extension*, not the DB `artifact.type` column: `type`
-answers "what is this for" (doc / diagram_arch / agent_md / …), the
-extension answers "what bytes are actually on disk" — the latter is what
-determines safe decoding + the correct `Content-Type` header, and stays
-correct even as new `type` values are added later without needing this
-table updated in lockstep.
+answers "what is this for" (doc / diagram_arch / diagram_flow / agent_md /
+memory_md / eval_report / feedback_report / …), the extension answers "what
+bytes are actually on disk" — the latter is what determines safe decoding +
+the correct `Content-Type` header, and stays correct even as new `type`
+values are added later without needing this table updated in lockstep (e.g.
+FR-E2's `feedback_report` writes `.md`, already covered by the `.md` row).
 """
 from __future__ import annotations
 

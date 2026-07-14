@@ -25,7 +25,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 
 from . import agents_service, artifact_util, auth, db, diagram_service, media_types, monitor_service, projects_service
-from . import md_render, pdf_export, print_export, skills_service
+from . import feedback_service, md_render, pdf_export, print_export, skills_service
 from .deepseek_client import BASE_URL, MODEL, has_api_key, stream_chat
 from .pipeline import FAKE_STAGE_ANSWERS, STAGES, build_document
 
@@ -158,7 +158,8 @@ async def run_pipeline(req: Request, ctx: Ctx = Depends(auth.get_ctx)):
                     usage["chars_in"] += len(prompt) + len(stage["system"])
                     # FR-B4 T1.7: per-tenant key resolution threaded into every
                     # live-pipeline model call (was implicitly global-key-only).
-                    async for kind, text in stream_chat(prompt, system=stage["system"], tenant_slug=ctx.tenant_slug):
+                    async for kind, text in stream_chat(prompt, system=stage["system"], tenant_slug=ctx.tenant_slug,
+                                                        max_tokens=stage.get("max_tokens", 3000)):
                         if kind == "content":
                             answer += text
                         yield _sse({"type": kind, "stage": stage["key"], "text": text})
@@ -475,6 +476,40 @@ async def create_arch_diagram(run_id: int, ctx: Ctx = Depends(auth.get_ctx)):
         return JSONResponse(forbidden, status_code=403)
     return StreamingResponse(
         diagram_service.generate_arch_diagram_stream(run_id, ctx),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+# --------------------------------------------------------------------------
+# FR-E2 · 反馈分析回路（需求域 E）— run 上的运营触发动作（非管线段）
+# --------------------------------------------------------------------------
+
+@app.post("/api/runs/{run_id}/feedback")
+async def create_feedback(run_id: int, req: Request, ctx: Ctx = Depends(auth.get_ctx)):
+    """用户粘贴真实反馈文本 → SSE 流式产出结构化分析 + 逐条改进意见，落
+    feedback_report artifact。RBAC 同 pipeline（Admin/Engineer/Reviewer）。
+
+    「先同步校验、再开 SSE 流」范式（与 create_agent 的 runtime 校验、
+    evolve_skill 的 conflict 一致）：畸形 json / 空反馈文本一律路由层 400
+    (invalid_feedback)、跨租户或不存在的 run 404 掩蔽——都发生在 StreamingResponse
+    建立之前，否则 SSE 流一旦开建，外层 HTTP 状态码就锁死 200 了。"""
+    forbidden = auth.forbid(ctx, {"Admin", "Engineer", "Reviewer"})  # RBAC: Viewer 不可跑反馈分析
+    if forbidden:
+        return JSONResponse(forbidden, status_code=403)
+    try:
+        body = await req.json()
+    except Exception:
+        return JSONResponse({"error": "invalid_json"}, status_code=400)
+    feedback_text = (body.get("feedback_text") or "").strip()
+    if not feedback_text:
+        return JSONResponse(
+            {"error": "invalid_feedback", "message": "反馈文本不能为空"}, status_code=400)
+    run = await asyncio.to_thread(db.get_pipeline_run, run_id)
+    if run is None or run["tenant_id"] != ctx.tenant_id:
+        return JSONResponse({"error": "not_found"}, status_code=404)  # 跨租户存在性掩蔽
+    return StreamingResponse(
+        feedback_service.generate_feedback_stream(run_id, feedback_text, ctx),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

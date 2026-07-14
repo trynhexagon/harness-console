@@ -73,7 +73,7 @@ async def stream_chat(
 ) -> AsyncIterator[Tuple[str, str]]:
     """Yield (kind, text) chunks where kind is 'reasoning' or 'content'.
 
-    `model` defaults to the module-level MODEL (the live 三段 pipeline's
+    `model` defaults to the module-level MODEL (the live 四段 pipeline's
     model) but callers — e.g. the Agent creation pipeline's planner/executor
     roles (Doc C NFR-C1) — can pass their own configured model id.
 

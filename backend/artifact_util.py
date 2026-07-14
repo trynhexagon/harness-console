@@ -14,8 +14,12 @@ from . import db
 # Artifact.type values whose file content is Markdown text — the only types
 # FR-A2's print/PDF export supports (Doc B FR-A2 "背景": 给 FR-A1 产出的结构化
 # 需求文档提供 PDF 导出；agent_md/memory_md/eval_report 是同样的 Markdown 产物
-# 家族，复用同一条导出链路没有额外成本)。
-MARKDOWN_ARTIFACT_TYPES = frozenset({"doc", "agent_md", "memory_md", "eval_report"})
+# 家族，复用同一条导出链路没有额外成本)。feedback_report（FR-E2 反馈分析产物）
+# 同为 Markdown，一并纳入以复用 PDF/打印导出。
+# 完整 artifact.type 谱系（截至需求域 E）：doc / diagram_arch / diagram_flow /
+# agent_md / memory_md / eval_report / feedback_report（SVG/PNG 的 diagram_*
+# 非 Markdown，不在本集合）。
+MARKDOWN_ARTIFACT_TYPES = frozenset({"doc", "agent_md", "memory_md", "eval_report", "feedback_report"})
 
 
 def truncate_label(text: Optional[str], n: int = 24) -> str:
