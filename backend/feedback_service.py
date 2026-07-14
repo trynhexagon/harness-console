@@ -17,6 +17,16 @@ SSE 事件词表：`status`（结构化分析中 → 生成改进意见 → 落�
 数据诚实（CLAUDE.md 纪律 + Doc E §1）：真实模式的 system prompt 明令「只基于
 用户提供的反馈文本做聚类与情感判断，禁止编造条数/情感分布」；fake 模式的固定
 样例（HERMES_FAKE_LLM=1）也从输入文本实拆反馈点算「条数」，不虚标统计。
+
+FR-E2b · AI 校验检查模式（需求域 E v01.1）：`mode` 参数分两路——
+`user`（默认，现行为不变，缺 mode+有 feedback_text 向后兼容）；`ai_review`
+（忽略 feedback_text，AI 按 需求一致性/完整性/可行性/体验风险 四维对该 run 文档
+做对抗式自检）。**诚实约束**：ai_review 报告文首两行固定标注「来源：AI 校验自检
+· 非用户反馈」+ 日期（由本模块服务端注入，不依赖模型自证），文件名
+`AI校验报告_v<N>.md`，usage kind=ai_review 独立记账，version 与用户反馈报告
+分开计数（`db.count_feedback_reports_for_run` 的 filename_prefix）；artifact
+type 仍 feedback_report（前端已归文档类）。无用户时闭环可走通，有用户时两种
+来源并存不混淆。
 """
 from __future__ import annotations
 
@@ -73,6 +83,39 @@ def _feedback_prompt(feedback_text: str, doc_excerpt: str) -> str:
 
 
 # --------------------------------------------------------------------------
+# FR-E2b · AI 校验检查模式 prompt（fake 模式完全绕过）
+# --------------------------------------------------------------------------
+
+_AI_REVIEW_SYSTEM = (
+    "你是产品需求质量审校员（AI 校验，非真实用户）。任务：对给定的该 run 需求文档做四维"
+    "对抗式自检，逐条给出问题与改进建议。用中文、结构化、克制，不要客套话。"
+    "你是在做对抗式挑刺，不是复述文档优点；每个维度尽量找出真实的问题，确无问题的维度写"
+    "「未发现明显问题」。"
+    "严格按以下四个 Markdown 二级标题输出，标题文字与顺序不变：\n"
+    "## 需求一致性\n## 完整性\n## 可行性\n## 体验风险\n"
+    "每个维度下逐条列 issue，每条格式：问题描述 · 严重度〔高/中/低〕· 所在章节引用〔从需求"
+    "文档定位到具体二级/三级标题；定位不到标『全局』〕· 改进建议。"
+    "只输出这四节正文本身，不要额外解释或前后缀（来源标注由系统另行注入，你不要自行写）。"
+)
+
+
+def _ai_review_prompt(doc_excerpt: str) -> str:
+    doc_part = doc_excerpt.strip() or (
+        "（未取到该 run 的需求文档正文，无法定位章节时一律标『全局』）"
+    )
+    return (
+        "【该 run 的需求文档全文（对其做四维对抗式自检，问题回链到具体章节标题）】\n"
+        f"{doc_part}\n\n"
+        "请按 system 指定的四维（需求一致性/完整性/可行性/体验风险）逐条给出问题与改进建议。"
+    )
+
+
+def _source_header() -> str:
+    """ai_review 报告文首固定两行来源标注（服务端注入，保证数据诚实不依赖模型）。"""
+    return f"> 来源：AI 校验自检 · 非用户反馈\n> 日期：{db.now().strftime('%Y-%m-%d')}"
+
+
+# --------------------------------------------------------------------------
 # fake 模式固定样例（从输入实拆反馈点算条数，不虚标）
 # --------------------------------------------------------------------------
 
@@ -119,6 +162,33 @@ def _fake_feedback_report(feedback_text: str, doc_excerpt: str) -> str:
         "仅就给定文本聚类，未引入任何外部统计。"
     )
     return "\n".join([header, "", *cluster_lines, "", *improve_lines])
+
+
+def _fake_ai_review_report(doc_excerpt: str) -> str:
+    """fake 模式固定样例（HERMES_FAKE_LLM）：四维对抗自检。章节引用尽量指向需求
+    文档里真实存在的标题；定位不到的标『全局』。样例本身带「示例」标注，来源标注
+    由 `_source_header` 在文首另行注入（不在此处重复）。"""
+    def has(h: str) -> bool:
+        return h in (doc_excerpt or "")
+
+    prd_ref = "## PRD" if has("## PRD") else "全局"
+    proto_ref = "## 原型描述" if has("## 原型描述") else "全局"
+    promo_ref = "## 宣传方案" if has("## 宣传方案") else "全局"
+    req_ref = "## 需求分析" if has("## 需求分析") else "全局"
+
+    return "\n".join([
+        "> 示例自检（HERMES_FAKE_LLM 固定样例）：以下为 AI 依需求文档做的四维对抗式检查演示，非真实用户反馈。",
+        "",
+        "## 需求一致性",
+        f"1. 目标用户在需求与 PRD 两处表述口径需核对是否一致 · 严重度：中 · 所在章节：{req_ref} · 改进建议：统一「目标用户」定义并在 PRD 顶部锚定。",
+        "## 完整性",
+        f"1. 功能需求缺少异常/边界路径的验收标准 · 严重度：高 · 所在章节：{prd_ref} · 改进建议：为每条 P0 功能补 happy path 外的失败态验收。",
+        f"2. 非功能需求未量化（时延/并发只有定性描述）· 严重度：中 · 所在章节：{prd_ref} · 改进建议：给出可测阈值。",
+        "## 可行性",
+        f"1. 原型描述的关键交互未标注对数据/权限的依赖 · 严重度：中 · 所在章节：{proto_ref} · 改进建议：补依赖清单与降级方案。",
+        "## 体验风险",
+        f"1. 宣传方案的钩子承诺与产品实际能力需防夸大 · 严重度：中 · 所在章节：{promo_ref} · 改进建议：宣传文案与验收标准对齐，避免过度承诺。",
+    ])
 
 
 async def _fake_chunks(text: str, n: int = 20) -> AsyncIterator[str]:
@@ -169,15 +239,39 @@ def _assemble_report(run_id: int, run, feedback_text: str, body: str, version: i
     return "\n".join(lines)
 
 
+def _assemble_ai_review_report(run_id: int, run, body: str, version: int, created: str) -> str:
+    """ai_review 落盘 markdown：frontmatter（mode=ai_review）+ 分析正文。`body`
+    已在流式阶段以 `_source_header` 的两行来源标注开头（见 generate_feedback_stream），
+    故 frontmatter 之后的文首两行即固定来源标注——数据诚实、与用户反馈报告不混淆。"""
+    idea = run["idea_text"] if run is not None else ""
+    lines = [
+        "---",
+        f"run_id: {run_id}",
+        f"idea: {idea}",
+        "type: feedback_report",
+        "mode: ai_review",
+        f"version: {version}",
+        f"created: {created}",
+        "---",
+        "",
+        body,
+    ]
+    return "\n".join(lines)
+
+
 # --------------------------------------------------------------------------
 # 主 SSE 生成器 — 由 app.py 的 POST /api/runs/{run_id}/feedback 直接消费
 # --------------------------------------------------------------------------
 
-async def generate_feedback_stream(run_id: int, feedback_text: str, ctx: auth.Ctx) -> AsyncIterator[str]:
+async def generate_feedback_stream(run_id: int, feedback_text: str, ctx: auth.Ctx,
+                                   mode: str = "user") -> AsyncIterator[str]:
+    """`mode`：`user`（默认，粘贴真实反馈 → 聚类/情感/改进意见）/ `ai_review`
+    （忽略 feedback_text，AI 对该 run 文档四维对抗自检）。路由层已挡掉非法 mode /
+    畸形 json / user 模式空文本 / RBAC / 跨租户；这里的防御性复核覆盖直接调用
+    生成器的场景（如单测绕过 HTTP 层）。"""
     feedback_text = (feedback_text or "").strip()
-    # 防御性复核（路由已在建流前挡掉空文本/畸形 json/RBAC/跨租户；这里覆盖
-    # 直接调用生成器的场景，如单测绕过 HTTP 层）。
-    if not feedback_text:
+    is_ai_review = mode == "ai_review"
+    if not is_ai_review and not feedback_text:
         yield _sse({"type": "error", "message": "反馈文本不能为空"})
         return
 
@@ -192,25 +286,33 @@ async def generate_feedback_stream(run_id: int, feedback_text: str, ctx: auth.Ct
         yield _sse({"type": "error", "message": "DEEPSEEK_API_KEY 未配置，无法调用反馈分析模型"})
         return
 
-    yield _sse({"type": "status", "text": "结构化分析中…"})
+    yield _sse({"type": "status", "text": "AI 校验自检中…" if is_ai_review else "结构化分析中…"})
     doc_text = await asyncio.to_thread(_latest_doc_text, run_id)
     doc_excerpt = doc_text[:_DOC_EXCERPT_CHARS]
 
     usage = {"chars_in": 0, "chars_out": 0}
     parts: list[str] = []
 
-    yield _sse({"type": "status", "text": "生成改进意见…"})
+    # ai_review：文首固定注入两行来源标注（服务端保证诚实，不依赖模型自证）。
+    if is_ai_review:
+        header = _source_header() + "\n\n"
+        parts.append(header)
+        yield _sse({"type": "content", "delta": header})
+
+    yield _sse({"type": "status", "text": "生成改进建议…" if is_ai_review else "生成改进意见…"})
+    system = _AI_REVIEW_SYSTEM if is_ai_review else _FEEDBACK_SYSTEM
     try:
         if FAKE:
-            report_body = _fake_feedback_report(feedback_text, doc_excerpt)
+            report_body = (_fake_ai_review_report(doc_excerpt) if is_ai_review
+                           else _fake_feedback_report(feedback_text, doc_excerpt))
             async for piece in _fake_chunks(report_body):
                 parts.append(piece)
                 yield _sse({"type": "content", "delta": piece})
             usage["chars_out"] += len(report_body)
         else:
-            prompt = _feedback_prompt(feedback_text, doc_excerpt)
-            usage["chars_in"] += len(prompt) + len(_FEEDBACK_SYSTEM)
-            async for kind, piece in stream_chat(prompt, system=_FEEDBACK_SYSTEM, model=MODEL_PLANNER,
+            prompt = _ai_review_prompt(doc_excerpt) if is_ai_review else _feedback_prompt(feedback_text, doc_excerpt)
+            usage["chars_in"] += len(prompt) + len(system)
+            async for kind, piece in stream_chat(prompt, system=system, model=MODEL_PLANNER,
                                                   temperature=0.3, max_tokens=2200, tenant_slug=ctx.tenant_slug):
                 if kind == "content" and piece:
                     parts.append(piece)
@@ -228,17 +330,25 @@ async def generate_feedback_stream(run_id: int, feedback_text: str, ctx: auth.Ct
     yield _sse({"type": "status", "text": "落盘…"})
 
     def _persist() -> tuple[int, str, int]:
-        version = db.count_feedback_reports_for_run(run_id) + 1
         created = db.now_iso()
-        report_md = _assemble_report(run_id, run, feedback_text, body, version, created)
-        filename = f"反馈分析_v{version}.md"
+        if is_ai_review:
+            # version 与用户反馈报告分开计数（各自 filename 前缀）
+            version = db.count_feedback_reports_for_run(run_id, filename_prefix="AI校验报告") + 1
+            report_md = _assemble_ai_review_report(run_id, run, body, version, created)
+            filename = f"AI校验报告_v{version}.md"
+            usage_kind = "ai_review"
+        else:
+            version = db.count_feedback_reports_for_run(run_id, filename_prefix="反馈分析") + 1
+            report_md = _assemble_report(run_id, run, feedback_text, body, version, created)
+            filename = f"反馈分析_v{version}.md"
+            usage_kind = "feedback"
         path = os.path.join(db.RUNS_DIR, f"run-{run_id}", filename)
         size = db.write_file(path, report_md)
         artifact_id = db.insert_artifact(run_id=run_id, agent_def_id=None, tenant_id=ctx.tenant_id,
                                           type_="feedback_report", filename=filename, path=path,
                                           version=version, size=size)
         tokens_est = (usage["chars_in"] + usage["chars_out"]) // 3
-        db.insert_usage_log(tenant_id=ctx.tenant_id, kind="feedback", tokens_est=tokens_est)
+        db.insert_usage_log(tenant_id=ctx.tenant_id, kind=usage_kind, tokens_est=tokens_est)
         return artifact_id, filename, version
 
     artifact_id, filename, version = await asyncio.to_thread(_persist)

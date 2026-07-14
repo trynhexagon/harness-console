@@ -16,9 +16,12 @@ from . import db
 # 需求文档提供 PDF 导出；agent_md/memory_md/eval_report 是同样的 Markdown 产物
 # 家族，复用同一条导出链路没有额外成本)。feedback_report（FR-E2 反馈分析产物）
 # 同为 Markdown，一并纳入以复用 PDF/打印导出。
-# 完整 artifact.type 谱系（截至需求域 E）：doc / diagram_arch / diagram_flow /
-# agent_md / memory_md / eval_report / feedback_report（SVG/PNG 的 diagram_*
-# 非 Markdown，不在本集合）。
+# 完整 artifact.type 谱系（截至需求域 E v01.1）：doc / diagram_arch / diagram_flow /
+# agent_md / memory_md / eval_report / feedback_report / promo_animation / promo_srt /
+# promo_voice。非 Markdown 的 diagram_*（SVG/PNG）、promo_animation（动画 SVG + 海报
+# PNG）、promo_srt（.srt 字幕）不在本集合——PDF/打印导出对其返回 400 unsupported_type。
+# promo_voice（旁白配音稿 .md）虽是 Markdown，但作为 remotion 派生素材暂不纳入 PDF/
+# 打印导出链（按扩展名 .md 仍可正常 GET/下载为文本）。
 MARKDOWN_ARTIFACT_TYPES = frozenset({"doc", "agent_md", "memory_md", "eval_report", "feedback_report"})
 
 

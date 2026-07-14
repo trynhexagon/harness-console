@@ -26,6 +26,7 @@ _BY_EXT = {
     ".pdf": "application/pdf",
     ".md": "text/plain; charset=utf-8",
     ".markdown": "text/plain; charset=utf-8",
+    ".srt": "text/plain; charset=utf-8",  # FR-E1b T5 · 宣传动画字幕（remotion-ready）
     ".json": "application/json",
 }
 

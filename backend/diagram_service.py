@@ -66,6 +66,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 VENDOR_DIR = os.path.join(HERE, "vendor", "arch_diagram")
 RENDER_SCRIPT = os.path.join(VENDOR_DIR, "render_arch.py")
 SWIMLANE_RENDER_SCRIPT = os.path.join(HERE, "swimlane", "render_swimlane.py")
+# FR-E1b（需求域 E v01.1）：宣传动画渲染器复用本模块 run_render 的子进程守护
+# （P2-2 临时目录 try/finally、P2-3 进程组 SIGKILL 收割孙进程）——kind="promo"
+# 分派到本脚本，promo_service.py 因此自动继承这些修复，不另造一套守护。
+PROMO_RENDER_SCRIPT = os.path.join(HERE, "promo_motion", "render_promo.py")
+_RENDER_SCRIPT_BY_KIND = {"swimlane": SWIMLANE_RENDER_SCRIPT, "promo": PROMO_RENDER_SCRIPT}
 
 MAX_ATTEMPTS = 3
 _RENDER_TIMEOUT_S = 30  # 实测单次渲染 ~0.6s（Doc B FR-A4）；30s 给足冗余而不至于挂死 SSE 流
@@ -247,12 +252,14 @@ def validate_spec_for_kind(kind: str, spec: dict) -> list[str]:
 def run_render(spec_path: str, outdir: str, basename: str, *, kind: str = "arch", animate: str = "none") -> dict:
     """Runs the vendored `render_arch.py --check` (kind="arch", default —
     keeps `backend/scripts/spike_arch_spec.py`'s exact 3-positional-arg call
-    working unchanged) or `backend/swimlane/render_swimlane.py --check`
-    (kind="swimlane") as a subprocess and returns the parsed
+    working unchanged), `backend/swimlane/render_swimlane.py --check`
+    (kind="swimlane"), or `backend/promo_motion/render_promo.py --check`
+    (kind="promo", FR-E1b) as a subprocess and returns the parsed
     `<basename>.report.json`. Raises RuntimeError on anything that keeps the
     report from ever being written (crash, missing system deps like
-    `rsvg-convert`, timeout)."""
-    script = SWIMLANE_RENDER_SCRIPT if kind == "swimlane" else RENDER_SCRIPT
+    `rsvg-convert`, timeout). `--animate svg` is only appended for the
+    arch/swimlane kernels; the promo renderer is always animated (no flag)."""
+    script = _RENDER_SCRIPT_BY_KIND.get(kind, RENDER_SCRIPT)
     cmd = [sys.executable, script, "--spec", spec_path, "--outdir", outdir, "--basename", basename, "--check"]
     if animate == "svg":
         cmd += ["--animate", "svg"]

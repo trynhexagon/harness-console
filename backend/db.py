@@ -1229,13 +1229,23 @@ def list_artifacts_for_run(run_id: int) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def count_feedback_reports_for_run(run_id: int) -> int:
+def count_feedback_reports_for_run(run_id: int, *, filename_prefix: Optional[str] = None) -> int:
     """FR-E2: 该 run 已有的 feedback_report 产物数——反馈分析落盘版本号
     `反馈分析_v<N>.md` 的 N = 本计数 + 1（同一 run 多次反馈分析各存一版，
-    不覆盖历史，与 doc 的 version 规则同构）。"""
+    不覆盖历史，与 doc 的 version 规则同构）。
+
+    FR-E2b：user（反馈分析）与 ai_review（AI校验报告）**共享
+    type=feedback_report 但版本号分开计数**——传 `filename_prefix` 只数该前缀
+    的报告（`反馈分析` / `AI校验报告`），两种来源各自从 v1 递增、互不干扰。
+    默认 None = 旧行为（数全部 feedback_report），保持既有调用向后兼容。"""
     conn = get_conn()
+    if filename_prefix is None:
+        return conn.execute(
+            "SELECT COUNT(*) AS n FROM artifact WHERE run_id=? AND type='feedback_report'", (run_id,)
+        ).fetchone()["n"]
     return conn.execute(
-        "SELECT COUNT(*) AS n FROM artifact WHERE run_id=? AND type='feedback_report'", (run_id,)
+        "SELECT COUNT(*) AS n FROM artifact WHERE run_id=? AND type='feedback_report' AND filename LIKE ?",
+        (run_id, filename_prefix + "%"),
     ).fetchone()["n"]
 
 

@@ -25,7 +25,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 
 from . import agents_service, artifact_util, auth, db, diagram_service, media_types, monitor_service, projects_service
-from . import feedback_service, md_render, pdf_export, print_export, skills_service
+from . import feedback_service, md_render, pdf_export, print_export, promo_service, skills_service
 from .deepseek_client import BASE_URL, MODEL, has_api_key, stream_chat
 from .pipeline import FAKE_STAGE_ANSWERS, STAGES, build_document
 
@@ -482,17 +482,38 @@ async def create_arch_diagram(run_id: int, ctx: Ctx = Depends(auth.get_ctx)):
 
 
 # --------------------------------------------------------------------------
+# FR-E1b · 宣传动画生成（需求域 E v01.1）— 挂在 run 需求文档之上的绘制能力
+# --------------------------------------------------------------------------
+
+@app.post("/api/runs/{run_id}/promo-animation")
+async def create_promo_animation(run_id: int, ctx: Ctx = Depends(auth.get_ctx)):
+    """依 run 需求文档的「## 宣传方案」节，LLM 产宣传动画 spec → 预检 → 子进程
+    渲染 --check → 重试 ≤3 → 动画 SVG + 首场静帧海报 PNG 落 promo_animation
+    artifact。RBAC 同 diagram（Admin/Engineer）。SSE 事件词表与 diagram 同构。"""
+    forbidden = auth.forbid(ctx, {"Admin", "Engineer"})
+    if forbidden:
+        return JSONResponse(forbidden, status_code=403)
+    return StreamingResponse(
+        promo_service.generate_promo_animation_stream(run_id, ctx),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+# --------------------------------------------------------------------------
 # FR-E2 · 反馈分析回路（需求域 E）— run 上的运营触发动作（非管线段）
 # --------------------------------------------------------------------------
 
 @app.post("/api/runs/{run_id}/feedback")
 async def create_feedback(run_id: int, req: Request, ctx: Ctx = Depends(auth.get_ctx)):
-    """用户粘贴真实反馈文本 → SSE 流式产出结构化分析 + 逐条改进意见，落
-    feedback_report artifact。RBAC 同 pipeline（Admin/Engineer/Reviewer）。
+    """`mode=user`（默认，粘贴真实反馈）/ `mode=ai_review`（AI 四维对抗自检，
+    忽略 feedback_text）→ SSE 流式产出，落 feedback_report artifact。RBAC 同
+    pipeline（Admin/Engineer/Reviewer）。
 
     「先同步校验、再开 SSE 流」范式（与 create_agent 的 runtime 校验、
-    evolve_skill 的 conflict 一致）：畸形 json / 空反馈文本一律路由层 400
-    (invalid_feedback)、跨租户或不存在的 run 404 掩蔽——都发生在 StreamingResponse
+    evolve_skill 的 conflict 一致）：畸形 json → 400 invalid_json / 非法 mode →
+    400 invalid_mode / user 模式空反馈文本 → 400 invalid_feedback（ai_review 忽略
+    文本故不校验）/ 跨租户或不存在的 run 404 掩蔽——都发生在 StreamingResponse
     建立之前，否则 SSE 流一旦开建，外层 HTTP 状态码就锁死 200 了。"""
     forbidden = auth.forbid(ctx, {"Admin", "Engineer", "Reviewer"})  # RBAC: Viewer 不可跑反馈分析
     if forbidden:
@@ -501,15 +522,19 @@ async def create_feedback(run_id: int, req: Request, ctx: Ctx = Depends(auth.get
         body = await req.json()
     except Exception:
         return JSONResponse({"error": "invalid_json"}, status_code=400)
+    mode = (body.get("mode") or "user").strip()  # 缺 mode + 有 feedback_text 向后兼容 user
+    if mode not in ("user", "ai_review"):
+        return JSONResponse(
+            {"error": "invalid_mode", "message": "mode 只能是 user 或 ai_review"}, status_code=400)
     feedback_text = (body.get("feedback_text") or "").strip()
-    if not feedback_text:
+    if mode == "user" and not feedback_text:
         return JSONResponse(
             {"error": "invalid_feedback", "message": "反馈文本不能为空"}, status_code=400)
     run = await asyncio.to_thread(db.get_pipeline_run, run_id)
     if run is None or run["tenant_id"] != ctx.tenant_id:
         return JSONResponse({"error": "not_found"}, status_code=404)  # 跨租户存在性掩蔽
     return StreamingResponse(
-        feedback_service.generate_feedback_stream(run_id, feedback_text, ctx),
+        feedback_service.generate_feedback_stream(run_id, feedback_text, ctx, mode=mode),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
