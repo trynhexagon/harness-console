@@ -274,7 +274,7 @@ function Header({ project, view, onBackToProjects, theme, onToggleTheme, me, onA
     <header className="hdr">
       <div className="hdr-brand">
         <div className="hdr-logo">H</div>
-        <div className="hdr-title">HERMES<span className="v">v0.7.0</span></div>
+        <div className="hdr-title">HERMES<span className="v">v0.7.1</span></div>
       </div>
       <nav className="pagenav">
         <a className="pn" href="/">Live Pipeline</a>
@@ -1002,7 +1002,7 @@ function CmAuditRow({ entry }) {
 function CmUsageCards({ usage }) {
   const u = usage || {};
   const items = [
-    { label: '预估 Tokens', value: u.tokens_est != null ? Number(u.tokens_est).toLocaleString() : '—' },
+    { label: 'Tokens（回执 / 估算）', value: u.tokens_est != null ? Number(u.tokens_est).toLocaleString() : '—' },
     { label: 'Runs', value: u.runs ?? '—' },
     { label: 'Agent 创建', value: u.creations ?? '—' },
     { label: '图谱', value: u.diagrams ?? '—' },
@@ -1131,6 +1131,7 @@ function ConsoleMonitor({ billing, monitor, monitorError, monitorLoaded }) {
 
   return (
     <div className="console-monitor">
+      <div style={{margin:"10px 14px",flex:"none",maxHeight:"40%",overflow:"auto"}}><WorkerExecutionPanel readonly /></div>
       <div style={{margin:'10px 14px', maxHeight:'42%',overflow:'auto',flex:'none'}}><DshBillingStrip frame={billing}/></div>
       {monitorError && (
         <div className="av-fetch-warn cm-fetch-warn">加载监控数据失败：{monitorError}（3 秒后自动重试）</div>

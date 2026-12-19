@@ -18,13 +18,14 @@ import json
 import os
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import (
     FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse,
 )
 from fastapi.staticfiles import StaticFiles
 
 from . import agents_service, artifact_util, auth, db, diagram_service, media_types, monitor_service, projects_service
+from . import worker_service
 from . import feedback_service, md_render, pdf_export, print_export, promo_service, skills_service
 from .deepseek_client import BASE_URL, MODEL, PROVIDER, has_api_key, stream_chat
 from .pipeline import FAKE_STAGE_ANSWERS, STAGES, build_document
@@ -41,6 +42,7 @@ Ctx = auth.Ctx
 @app.on_event("startup")
 async def _startup() -> None:
     await asyncio.to_thread(db.init_db)
+    await asyncio.to_thread(worker_service.init)
     if os.getenv("HERMES_DEMO_FIVE") == "1":
         from .demo_five import seed_demo
         await asyncio.to_thread(seed_demo)
@@ -85,7 +87,7 @@ async def health(ctx: Ctx = Depends(auth.get_ctx)):
     return {
         "ok": True,
         "provider": PROVIDER,
-        "version": "0.7.0",
+        "version": "0.7.1",
         "protocol": "chat-completions",
         "auth_required": os.getenv("HERMES_REQUIRE_AUTH", "0") == "1",
         "model": MODEL,
@@ -97,6 +99,23 @@ async def health(ctx: Ctx = Depends(auth.get_ctx)):
         # or global fallback) is configured — never echoes the key itself.
         "tenant_key_configured": has_api_key(ctx.tenant_slug),
     }
+
+
+@app.get("/api/workers/runs")
+async def worker_runs(ctx: Ctx = Depends(auth.get_ctx)):
+    return {"configured": worker_service.configured() and ctx.tenant_id == db.DEFAULT_TENANT_ID,
+            "runs": [worker_service.public(r) for r in worker_service.rows(ctx)]}
+
+
+@app.post("/api/workers/{code}/run", status_code=202)
+async def worker_run(code: str, req: Request, ctx: Ctx = Depends(auth.get_ctx)):
+    try:
+        body = await req.json()
+    except ValueError:
+        raise HTTPException(400, "Invalid JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "JSON object required")
+    return worker_service.start(code, body.get("request_id"), ctx)
 
 
 # --------------------------------------------------------------------------

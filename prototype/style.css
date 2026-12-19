@@ -2632,3 +2632,12 @@ button { font-family: inherit; }
   .av-role-badge { white-space: normal; line-height: 1.6; overflow-wrap: anywhere; }
   .av-count { white-space: normal; line-height: 1.6; }
 }
+
+.worker-panel { border: 1px solid var(--line-2); background: var(--panel); padding: 18px; border-radius: 12px; }
+.worker-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin-top:16px; }
+.worker-item { min-width:0;padding:14px;background:var(--bg);border-radius:8px;display:flex;flex-direction:column;gap:9px; }
+.worker-item p { font-size:11px;line-height:1.7;color:var(--ink-3);margin:0;overflow-wrap:anywhere; }
+.worker-status { float:right;font-size:11px;color:var(--accent); }
+.worker-links { display:flex;gap:9px;flex-wrap:wrap;font-size:11px; }
+.worker-links a {color:var(--accent);}
+.worker-item button {margin-top:auto;}
