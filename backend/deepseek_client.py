@@ -70,6 +70,40 @@ def has_api_key(tenant_slug: Optional[str] = None) -> bool:
 
 
 
+def generation_options(payload: dict) -> dict:
+    value = os.getenv("LLM_TEMPERATURE", "").strip()
+    if value == "default":
+        payload.pop("temperature", None)
+    elif value:
+        payload["temperature"] = float(value)
+    thinking = os.getenv("LLM_THINKING", "").strip()
+    if thinking:
+        if thinking not in {"enabled", "disabled"}:
+            raise ValueError("Invalid LLM_THINKING")
+        payload["thinking"] = {"type": thinking}
+    return payload
+
+
+async def complete_with_usage(prompt: str, *, system: str, tenant_slug: str,
+                              json_output: bool = False) -> dict:
+    payload = generation_options({"model": MODEL, "messages": [
+        {"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        "stream": False, "temperature": 0.3, "max_tokens": 1600})
+    if json_output:
+        payload["response_format"] = {"type": "json_object"}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15)) as client:
+        r = await client.post(BASE_URL + "/chat/completions", json=payload,
+            headers={"Authorization": "Bearer " + resolve_api_key(tenant_slug)})
+        r.raise_for_status()
+        doc = r.json()
+    choice = doc["choices"][0]
+    text = choice["message"].get("content")
+    if not text or choice.get("finish_reason") not in {"stop", None}:
+        raise RuntimeError("Incomplete model response")
+    return {"content": text, "response_id": doc.get("id"), "model": doc.get("model", MODEL),
+            "usage": doc.get("usage", {})}
+
+
 async def stream_chat(
     prompt: str,
     system: str | None = None,
@@ -107,6 +141,7 @@ async def stream_chat(
         "max_tokens": max_tokens,
         "temperature": temperature,
     }
+    payload = generation_options(payload)
     key = api_key or resolve_api_key(tenant_slug)
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1
+
+- Add authenticated, allowlisted local worker execution with actual model planning/report responses and source-separated live counts.
+- Persist idempotent request receipts, reject stale outputs, preserve uncertain execution states, and prevent automatic replay.
+- Add provider temperature/thinking configuration and actual per-worker usage display.
+- Business calculation engines, credentials and datasets remain external to the public repository.
+
 ## 0.7.0
 
 - Rework Agents as a full-width, responsive workforce workspace; add category filters and search.

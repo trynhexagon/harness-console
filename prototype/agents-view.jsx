@@ -721,6 +721,7 @@ function AgentsView({ billing, agents = [], agentsMeta = {}, agentsLoaded = fals
       </div>
 
       <DshBillingStrip frame={billing} compact/>
+      <WorkerExecutionPanel me={me} />
       {agentsError && (
         <div className="av-fetch-warn">加载 Agent 列表失败：{agentsError}（后端可能未就绪，可稍后刷新页面重试）</div>
       )}

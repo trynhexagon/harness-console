@@ -1509,7 +1509,7 @@ def usage_totals_for_tenant_month(tenant_id: int, month_prefix: str) -> dict:
     row = conn.execute(
         """SELECT
              COALESCE(SUM(tokens_est), 0) AS tokens_est,
-             SUM(CASE WHEN kind='pipeline' THEN 1 ELSE 0 END) AS runs,
+             SUM(CASE WHEN kind IN ('pipeline','worker_model') THEN 1 ELSE 0 END) AS runs,
              SUM(CASE WHEN kind='agent_create' THEN 1 ELSE 0 END) AS creations,
              SUM(CASE WHEN kind='diagram' THEN 1 ELSE 0 END) AS diagrams
            FROM usage_log WHERE tenant_id=? AND created_at LIKE ?""",

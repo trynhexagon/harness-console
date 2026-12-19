@@ -6,6 +6,19 @@
 
 ![Agent 团队：全宽工作台与五岗数字员工](screenshots/agents.png)
 
+## 0.7.1：可验收的五岗执行链
+
+可选链路：真实模型规划 → 程序闸校验岗位 → 本机核算适配器 → 模型基于程序证据写回执 → 报告归档与实测计数。Agent 页提供逐岗按钮，Console 展示阶段、模型回执、产物和同步状态。每个请求使用独立输出目录；重复 request_id 不重派；断线或重启后的不确定执行需人工核查，不自动算成成功。
+
+`tools/worker_bridge.py` 仅绑定回环地址，使用私有令牌，仅接受五岗白名单。需自行提供匹配的本机核算引擎与验收输入，它们不随仓库分发。使用 Docker Desktop 时可配置 `WORKER_BRIDGE_URL=http://host.docker.internal:18766`，两端使用同一私有 `WORKER_BRIDGE_TOKEN`。
+
+```bash
+python tools/worker_bridge.py --workspace /your/isolated-worker-workspace \
+  --config /your/private/runtime.env --state /your/private/worker-receipts
+```
+
+对于有固定采样要求的网关，可用 `LLM_TEMPERATURE` 和 `LLM_THINKING=enabled|disabled` 配置；`LLM_TEMPERATURE=default` 表示不传温度。参数约束以实际 provider 为准。本机联调使用兼容网关的 Kimi，不能解释为失效的 DeepSeek 凭据已恢复。真实模型联调证据与业务输入保留在私有工作区，公开截图仍只使用合成数据。
+
 ## 0.7 带来了什么
 
 - **Agent 团队**：自适应全宽布局；团队成员与创建面板分列；五岗、内置、自建分类和名称/编号/能力搜索。
