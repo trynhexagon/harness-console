@@ -29,6 +29,7 @@ const {
 
 const SL_KIND_TABS = [
   { id: 'all', label: '全部' },
+  { id: 'dsh', label: 'DeepSeek 数字员工' },
   { id: 'diagram', label: '图谱' },
   { id: 'doc', label: '文档' },
   { id: 'demo', label: '演示' },
@@ -90,25 +91,90 @@ function slRelativeTime(iso) {
 }
 
 // ─── card grid ────────────────────────────────────────────────────────────
-function SlCard({ skill, series, onOpen }) {
+function SlCard({ dshStats, skill, series, totalStat, onOpen }) {
   const pub = skill.published_version;
+  const boundAgent = skill.bound_agent || (totalStat && totalStat.bound_agent) || null;
+  const snapshotMissing = !!boundAgent && dshStats?.dsh_counts_status !== "snapshot";
+  const totalEvents = snapshotMissing ? null : (totalStat && totalStat.events) ?? 0;
+  const todayCalls = (totalStat && totalStat.today_calls) ?? 0;
+  const weekCalls = (totalStat && totalStat.week_calls) ?? 0;
   return (
     <button type="button" className="sl-card" onClick={onOpen}>
       <div className="sl-card-row">
         <span className="sl-card-name" title={skill.name}>{skill.name}</span>
         <span className={`sl-kind-badge ${skill.kind || ''}`}>{slKindLabel(skill.kind)}</span>
       </div>
+      {boundAgent && (
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            alignSelf: 'flex-start',
+            gap: '4px',
+            padding: '2.5px 9px',
+            borderRadius: '999px',
+            fontSize: '10.5px',
+            fontWeight: 600,
+            color: 'var(--blue)',
+            background: 'var(--blue-soft)',
+            border: '1px solid color-mix(in srgb, var(--blue) 36%, transparent)',
+            lineHeight: 1.4,
+            maxWidth: '100%',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+          title={`🤖 ${boundAgent.runtime || 'DeepSeek'} · ${boundAgent.code || ''} ${boundAgent.name || ''}`.trim()}
+        >
+          {`🤖 ${boundAgent.runtime || 'DeepSeek'} · ${boundAgent.code || ''} ${boundAgent.name || ''}`.trim()}
+        </div>
+      )}
       <div className="sl-card-meta">
         <span className="sl-ver">{pub ? `v${pub.version}` : '未发布'}</span>
         {skill.origin === 'demo' && <span className="sl-demo-chip">演示条目</span>}
         {skill.status && <span className="sl-status-chip">{skill.status}</span>}
       </div>
       <div className="sl-card-desc">{skill.description || '—'}</div>
+      {snapshotMissing && <div className="sl-card-desc">调用统计待同步 · 当前调用数未知</div>}
+      {totalEvents > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '5px',
+            padding: '4px 8px',
+            borderRadius: '7px',
+            background: todayCalls > 0 ? 'var(--accent-soft)' : 'var(--bg)',
+            border: todayCalls > 0 ? '1px solid var(--accent-line)' : '1px solid var(--line)',
+            fontFamily: 'var(--font-mono)',
+            fontSize: '10.5px',
+            color: 'var(--ink-2)',
+            lineHeight: 1.4,
+          }}
+        >
+          <span style={{ fontWeight: 700, color: todayCalls > 0 ? 'var(--accent)' : 'var(--ink-2)' }}>
+            {`🔥 今日 ${todayCalls} 次`}
+          </span>
+          <span style={{ color: 'var(--muted)' }}>｜</span>
+          <span style={{ fontWeight: 600 }}>{`本周 ${weekCalls} 次`}</span>
+          <span style={{ color: 'var(--muted)' }}>｜</span>
+          <span style={{ fontWeight: 600 }}>{`近 ${dshStats?.days || 84} 天 ${totalEvents} 次`}</span>
+        </div>
+      )}
       {/* 28 天迷你趋势（2026-07 图表增量）：series 缺失（demo/不可观测）时
           ScSparkline 返回 null——整个区域不渲染，卡片不为空数据留白。 */}
       {Array.isArray(series) && (
         <div className="sl-card-spark slc"><ScSparkline series={series} /></div>
       )}
+      {boundAgent && /^de0[1-5]-/.test(skill.slug) && (
+        <div style={{fontSize:11,color:'var(--ink-3)',lineHeight:1.6}}>
+          <div>今日 · {dshSourceText(dshStats?.dsh_sources?.by_skill?.[skill.slug])}</div>
+          {dshStats?.dsh_sources?.week_by_skill?.[skill.slug] &&
+            <div>本周 · {dshSourceText(dshStats.dsh_sources.week_by_skill[skill.slug])}</div>}
+          {dshStats?.dsh_sources?.window_by_skill?.[skill.slug] &&
+            <div>近 {dshStats.days} 天 · {dshSourceText(dshStats.dsh_sources.window_by_skill[skill.slug])}</div>}
+        </div>)}
       <div className="sl-card-foot">
         <span>版本 {skill.versions_count ?? 0}</span>
         <span>进化 {skill.evolutions_count ?? 0}</span>
@@ -586,17 +652,22 @@ function SkillLibraryView({ me, authVersion }) {
   const [loaded, setLoaded] = useSL(false);
   const [error, setError] = useSL(null);
   const [query, setQuery] = useSL('');
-  const [kindFilter, setKindFilter] = useSL('all');
+  const [kindFilter, setKindFilter] = useSL(() => {
+    const q = new URLSearchParams(window.location.search);
+    return q.get('view') === 'library' && q.get('kind') === 'dsh' ? 'dsh' : 'all';
+  });
   const [selectedId, setSelectedId] = useSL(null);
   // 统计快照（2026-07 图表增量）：挂载时一次 GET /api/skills/stats，概览/
   // 卡片 sparkline/详情两块全部消费这一份；失败只打概览区横幅，其余功能照常。
   const [stats, setStats] = useSL(null);
   const [statsError, setStatsError] = useSL(null);
   const [statsLoading, setStatsLoading] = useSL(true);
+  const refreshSilentBusyRef = useRefSL(false);
+  const statsSilentBusyRef = useRefSL(false);
 
   const refresh = useCallbackSL(async () => {
     try {
-      const resp = await hzFetch('/api/skills');
+      const resp = await hzFetch('/api/skills', { cache: 'no-store' });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const j = await resp.json();
       setSkills(Array.isArray(j.skills) ? j.skills : []);
@@ -611,7 +682,7 @@ function SkillLibraryView({ me, authVersion }) {
   const loadStats = useCallbackSL(async () => {
     setStatsLoading(true);
     try {
-      const resp = await hzFetch('/api/skills/stats');
+      const resp = await hzFetch('/api/skills/stats', { cache: 'no-store' });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const j = await resp.json();
       setStats(j);
@@ -623,19 +694,72 @@ function SkillLibraryView({ me, authVersion }) {
     }
   }, []);
 
+  // 静默轮询（3.5s）：不置 statsLoading(true)，避免热力图/排行条重挂载闪烁；
+  // 演示者在旁边 DeepSeek Harness 点击 [▶ 立即派工] 后，3 秒内自动真实跳升 +1。
+  const refreshSilent = useCallbackSL(async () => {
+    if (refreshSilentBusyRef.current) return;
+    refreshSilentBusyRef.current = true;
+    try {
+      const resp = await hzFetch('/api/skills', { cache: 'no-store' });
+      if (!resp.ok) return;
+      const j = await resp.json();
+      if (Array.isArray(j.skills)) {
+        setSkills(j.skills);
+        setError(null);
+        setLoaded(true);
+      }
+    } catch (e) {
+      /* 静默轮询网络抖动不打断当前已渲染视图 */
+    } finally {
+      refreshSilentBusyRef.current = false;
+    }
+  }, []);
+
+  const loadStatsSilent = useCallbackSL(async () => {
+    if (statsSilentBusyRef.current) return;
+    statsSilentBusyRef.current = true;
+    try {
+      const resp = await hzFetch('/api/skills/stats', { cache: 'no-store' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const j = await resp.json();
+      setStats(j);
+      setStatsError(null);
+    } catch (e) {
+      setStatsError('当前连接异常，以下为上次同步结果');
+    } finally {
+      statsSilentBusyRef.current = false;
+    }
+  }, []);
+
   // authVersion 变化（登录/登出）→ 列表与统计都按新身份重拉；401 由 hzFetch
   // 统一清 token 并触发 app 级 onAuthChanged → authVersion bump → 走到这里。
   useEffectSL(() => { refresh(); loadStats(); }, [refresh, loadStats, authVersion]);
 
+  useEffectSL(() => {
+    const timer = setInterval(() => {
+      refreshSilent();
+      loadStatsSilent();
+    }, 3500);
+    return () => clearInterval(timer);
+  }, [refreshSilent, loadStatsSilent, authVersion]);
+
   const refreshAll = useCallbackSL(() => { refresh(); loadStats(); }, [refresh, loadStats]);
 
   const list = skills.filter((s) => {
-    if (kindFilter !== 'all' && s.kind !== kindFilter) return false;
+    const boundAgent = s.bound_agent || (stats?.totals?.[s.slug]?.bound_agent) || null;
+    if (kindFilter === 'dsh') {
+      if (!/^DE-0[1-5]$/.test(boundAgent?.code || '')) return false;
+    } else if (kindFilter !== 'all' && s.kind !== kindFilter) {
+      return false;
+    }
     if (query.trim()) {
       const q = query.trim().toLowerCase();
       const hitName = String(s.name || '').toLowerCase().includes(q);
       const hitDesc = String(s.description || '').toLowerCase().includes(q);
-      if (!hitName && !hitDesc) return false;
+      const hitSlug = String(s.slug || '').toLowerCase().includes(q);
+      const hitAgentCode = String(boundAgent?.code || '').toLowerCase().includes(q);
+      const hitAgentName = String(boundAgent?.name || '').toLowerCase().includes(q);
+      if (!hitName && !hitDesc && !hitSlug && !hitAgentCode && !hitAgentName) return false;
     }
     return true;
   });
@@ -645,7 +769,7 @@ function SkillLibraryView({ me, authVersion }) {
       <div className="proj-head">
         <div className="proj-head-l">
           <h1>Skill Library</h1>
-          <p>跨 Agent 的能力目录 — 真实数据：Skill 计数、版本与进化历史均来自后端，点击任一卡片查看详情。</p>
+          <p>五岗调用包含演示预置与实测派工。点击技能卡可查看详情。</p>
         </div>
         <div className="proj-head-r">
           <button className="hdr-btn" onClick={refreshAll} title="重新拉取 Skill 列表与使用统计">刷新</button>
@@ -658,7 +782,9 @@ function SkillLibraryView({ me, authVersion }) {
 
       {/* 库级统计概览（2026-07 图表增量）：热力图 + 用量排行，插在头部与卡片
           网格之间；统计失败只在这块打横幅（SkillStatsOverview 内部），列表照常。 */}
-      <SkillStatsOverview stats={stats} error={statsError} loading={statsLoading} />
+      {kindFilter === 'dsh'
+        ? <div style={{margin:'4px 32px 12px'}}><DshBillingStrip frame={{stats: statsError ? null : stats, message: statsError ? '统计暂不可用，正在重试' : ''}}/></div>
+        : <SkillStatsOverview stats={stats} error={statsError} loading={statsLoading} />}
 
       <div className="proj-toolbar">
         <div className="proj-filter-group">
@@ -666,7 +792,7 @@ function SkillLibraryView({ me, authVersion }) {
             <button key={k.id} className={kindFilter === k.id ? 'on' : ''} onClick={() => setKindFilter(k.id)}>{k.label}</button>
           ))}
         </div>
-        <input className="proj-search" placeholder="按名称/描述搜索…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input className="proj-search" placeholder="按名称 / 描述 / 数字员工 (如 DE-01、租赁费) 搜索…" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="proj-toolbar-spacer" />
         <span className="sl-count">{loaded ? `${list.length} / ${skills.length}` : '加载中…'}</span>
       </div>
@@ -680,13 +806,15 @@ function SkillLibraryView({ me, authVersion }) {
       ) : (
         <div className="sl-grid">
           {list.map((s) => (
-            <SlCard key={s.id} skill={s}
+            <SlCard key={s.id} skill={s} dshStats={stats}
                     series={stats && stats.series ? stats.series[s.slug] : null}
+                    totalStat={stats && stats.totals ? stats.totals[s.slug] : null}
                     onOpen={() => setSelectedId(s.id)} />
           ))}
         </div>
       )}
 
+      {kindFilter === 'dsh' && <SkillStatsOverview stats={stats} error={statsError} loading={statsLoading} />}
       {selectedId != null && (
         <SlDetailModal skillId={selectedId} me={me} stats={stats}
                        onClose={() => setSelectedId(null)}
@@ -697,3 +825,5 @@ function SkillLibraryView({ me, authVersion }) {
 }
 
 Object.assign(window, { SkillLibraryView });
+
+// dsh-metrics-v1

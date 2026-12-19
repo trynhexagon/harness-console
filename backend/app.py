@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import agents_service, artifact_util, auth, db, diagram_service, media_types, monitor_service, projects_service
 from . import feedback_service, md_render, pdf_export, print_export, promo_service, skills_service
-from .deepseek_client import BASE_URL, MODEL, has_api_key, stream_chat
+from .deepseek_client import BASE_URL, MODEL, PROVIDER, has_api_key, stream_chat
 from .pipeline import FAKE_STAGE_ANSWERS, STAGES, build_document
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,6 +41,9 @@ Ctx = auth.Ctx
 @app.on_event("startup")
 async def _startup() -> None:
     await asyncio.to_thread(db.init_db)
+    if os.getenv("HERMES_DEMO_FIVE") == "1":
+        from .demo_five import seed_demo
+        await asyncio.to_thread(seed_demo)
 
 
 def _sse(obj: dict) -> str:
@@ -81,7 +84,10 @@ async def _fake_stage_chunks(text: str, n: int = 16):
 async def health(ctx: Ctx = Depends(auth.get_ctx)):
     return {
         "ok": True,
-        "provider": "deepseek",
+        "provider": PROVIDER,
+        "version": "0.7.0",
+        "protocol": "chat-completions",
+        "auth_required": os.getenv("HERMES_REQUIRE_AUTH", "0") == "1",
         "model": MODEL,
         "base_url": BASE_URL,
         "planner_model": agents_service.MODEL_PLANNER,
@@ -89,7 +95,7 @@ async def health(ctx: Ctx = Depends(auth.get_ctx)):
         "fake_mode": agents_service.FAKE,
         # FR-B4 T1.7: whether *this ctx's* effective key (per-tenant scoped
         # or global fallback) is configured — never echoes the key itself.
-        "tenant_key_configured": agents_service.FAKE or has_api_key(ctx.tenant_slug),
+        "tenant_key_configured": has_api_key(ctx.tenant_slug),
     }
 
 
@@ -99,6 +105,10 @@ async def health(ctx: Ctx = Depends(auth.get_ctx)):
 
 @app.post("/api/auth/register-tenant")
 async def register_tenant(req: Request):
+    if os.getenv("HERMES_REQUIRE_AUTH", "0") == "1":
+        ctx = auth.get_ctx(req)
+        if ctx.role != "Admin" or ctx.tenant_id != db.DEFAULT_TENANT_ID:
+            return JSONResponse({"error": "Only the organisation owner can register tenants"}, status_code=403)
     body = await req.json()
     status_code, payload = await asyncio.to_thread(
         auth.register_tenant,

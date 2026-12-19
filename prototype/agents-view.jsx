@@ -31,6 +31,7 @@ function avKbFromNumber(n) {
 // that and the new 'opencode' value fall through to the same label so old
 // registry rows don't show a stale/wrong runtime tag.
 function avRtLabel(rt) {
+  if (rt === 'deepseek-harness' || rt === 'deepseek') return '🤖 DeepSeek Harness';
   return rt === 'hermes' ? '◇ Hermes' : '⌘ OpenCode';
 }
 function avRoleColorClass(role) {
@@ -69,7 +70,7 @@ function avDownloadBlob(filename, text) {
 // default fenghuang-tech tenant or while logged out — see AgentsView below
 // for the exact condition). T5: canDelete hides the delete action for
 // Reviewer/Viewer without touching the built-in-agent protection above it.
-function AgentCard({ agent, isNew, onOpenFile, onDelete, canDelete, showEntitlement }) {
+function AgentCard({ billingRow, agent, isNew, onOpenFile, onDelete, canDelete, showEntitlement }) {
   const builtin = !!agent.builtin;
   const notEntitled = showEntitlement && agent.entitled === false;
   return (
@@ -92,6 +93,9 @@ function AgentCard({ agent, isNew, onOpenFile, onDelete, canDelete, showEntitlem
         <span className="av-card-code">{agent.code}</span>
         <span className="av-card-role">{agent.role}</span>
       </div>
+      {billingRow && <div style={{fontSize:12,color:'var(--ink-2)'}}>
+        <strong>今日 {billingRow.today_calls} 次</strong> · 本周 {billingRow.week_calls} 次
+        <div style={{color:'var(--ink-3)'}}>今日{dshSourceText(billingRow.source)}</div></div>}
       <div className="av-card-desc">
         {agent.desc}
         {notEntitled && <div className="av-card-desc-sub">在 Market 开通后可用</div>}
@@ -322,7 +326,14 @@ function DeleteConfirmModal({ target, input, onInput, onCancel, onConfirm }) {
 }
 
 // ─── Main view ─────────────────────────────────────────────────────────────
-function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agentsError = null, refreshAgents, me }) {
+function AgentsView({ billing, agents = [], agentsMeta = {}, agentsLoaded = false, agentsError = null, refreshAgents, me }) {
+  const [query, setQuery] = useStateAV('');
+  const [category, setCategory] = useStateAV('all');
+  const isDsh = a => a.runtime === 'deepseek-harness' || a.runtime === 'deepseek';
+  const visibleAgents = agents.filter(a =>
+    (category === 'all' || (category === 'dsh' ? isDsh(a) : category === 'builtin' ? a.builtin : !a.builtin && !isDsh(a))) &&
+    [a.name, a.code, a.role, a.desc].join(' ').toLowerCase().includes(query.toLowerCase()))
+    .sort((a,b) => category === 'dsh' ? a.code.localeCompare(b.code) : 0);
   // T5: Viewer/Reviewer can't create or delete; T6: the "未开通" chip only
   // means anything once you're a real (non-default) tenant looking at the
   // shared registry — logged out or on the default fenghuang-tech tenant,
@@ -345,7 +356,7 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
         const r = await hzFetch('/api/health');
         if (!r.ok) return;
         const j = await r.json();
-        if (alive) setAvModels({ planner: j.planner_model || '', executor: j.executor_model || '' });
+        if (alive) setAvModels({ planner: j.planner_model || '', executor: j.executor_model || '', fake: j.fake_mode });
       } catch (e) { /* 取不到就只显示角色词 */ }
     })();
     return () => { alive = false; };
@@ -697,10 +708,11 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
   return (
     <div className="agents-view">
       <div className="av-head">
-        <h2>Agents</h2>
+        <div><div className="av-eyebrow">WORKFORCE / 智能体工作台</div><h2>Agent 团队</h2></div>
         <div className={`av-count ${agentsLoaded ? '' : 'loading'}`}>{countLabel}</div>
         <div className="av-head-spacer" />
         <div className="av-role-badges">
+          {avModels.fake && <span className="av-role-badge sonnet">合成演示 · 未调用模型</span>}
           {/* 角色词是产品概念，模型名是 /api/health 实时值（见上方 avModels）。
               类名 fable/sonnet 只是历史遗留的颜色 token（紫/琥珀），不再是模型宣称。 */}
           <span className="av-role-badge fable">规划 / 检查 / 评估{avModels.planner ? ` · ${avModels.planner}` : ''}</span>
@@ -708,10 +720,62 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
         </div>
       </div>
 
+      <DshBillingStrip frame={billing} compact/>
       {agentsError && (
         <div className="av-fetch-warn">加载 Agent 列表失败：{agentsError}（后端可能未就绪，可稍后刷新页面重试）</div>
       )}
 
+
+      {genVisible && (
+        <CreatePipelinePanel
+          panelRef={panelRef} agentPreRef={agentPreRef} memoryPreRef={memoryPreRef} evalRef={evalRef}
+          genFailed={genFailed} creating={creating} genDone={genDone}
+          genName={genName} genCode={genCode} genRuntime={genRuntime}
+          plannerModel={plannerModel} executorModel={executorModel} elapsed={elapsed} steps={steps}
+          agentMdText={agentMdText} agentMdDone={agentMdDone} agentMdSizeKb={agentMdSizeKb}
+          memoryMdText={memoryMdText} memoryMdDone={memoryMdDone} memoryMdSizeKb={memoryMdSizeKb}
+          evalReport={evalReport}
+          onClose={() => setGenVisible(false)}
+          onViewAgent={() => openGenViewer('agent')}
+          onDownloadAgent={() => avDownloadBlob(`${genCode || 'agent'}-Agent.md`, agentMdText)}
+          onViewMemory={() => openGenViewer('memory')}
+          onDownloadMemory={() => avDownloadBlob(`${genCode || 'agent'}-Memory.md`, memoryMdText)}
+        />
+      )}
+
+      <div className="av-workspace">
+      <section className="av-catalog">
+        <div className="av-registry-label-row">
+          <div className="av-registry-label">团队成员 · {visibleAgents.length}</div>
+          <div className="av-registry-rule" />
+        </div>
+        <div className="av-catalog-tools">
+          <div className="av-tabs" aria-label="Agent 分类">
+            {[['all','全部'],['dsh','五岗数字员工'],['builtin','内置能力'],['custom','自建 Agent']].map(([id,label]) =>
+              <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}>{label}</button>)}
+          </div>
+          <input aria-label="搜索 Agent" placeholder="搜索名称、编号、能力…" value={query} onChange={e => setQuery(e.target.value)} />
+        </div>
+        <div className="av-registry-grid">
+          {visibleAgents.length === 0 ? (
+            <div className="av-registry-empty">{agentsLoaded ? '没有匹配的 Agent，请调整分类或搜索条件' : '加载中…'}</div>
+          ) : (
+            visibleAgents.map((a) => (
+              <AgentCard
+                key={a.id}
+                agent={a} billingRow={a.runtime === 'deepseek-harness' && dshBillingRow(billing?.stats,a.code)}
+                isNew={a.id === justRegisteredId}
+                onOpenFile={openRegistryViewer}
+                onDelete={requestDelete}
+                canDelete={canDelete}
+                showEntitlement={showEntitlement}
+              />
+            ))
+          )}
+        </div>
+      </section>
+        <aside className="av-create-aside">
+          <div className="av-aside-intro"><span>扩展团队</span><p>将目标变成可复用的 Agent，能力文件与记忆独立管理。</p></div>
       <section className={`av-composer ${canCreate ? '' : 'disabled'}`}>
         <div className="av-composer-label">
           ◈ 新建 AGENT<span className="hint"> — 用一句话描述目的与目标</span>
@@ -743,47 +807,9 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
           创建管线 : 规划 → 生成 Agent.md + Memory.md → 检查(确定性闸) → 评估 → 注册 · ⌘/Ctrl+Enter 快速创建
         </div>
       </section>
-
-      {genVisible && (
-        <CreatePipelinePanel
-          panelRef={panelRef} agentPreRef={agentPreRef} memoryPreRef={memoryPreRef} evalRef={evalRef}
-          genFailed={genFailed} creating={creating} genDone={genDone}
-          genName={genName} genCode={genCode} genRuntime={genRuntime}
-          plannerModel={plannerModel} executorModel={executorModel} elapsed={elapsed} steps={steps}
-          agentMdText={agentMdText} agentMdDone={agentMdDone} agentMdSizeKb={agentMdSizeKb}
-          memoryMdText={memoryMdText} memoryMdDone={memoryMdDone} memoryMdSizeKb={memoryMdSizeKb}
-          evalReport={evalReport}
-          onClose={() => setGenVisible(false)}
-          onViewAgent={() => openGenViewer('agent')}
-          onDownloadAgent={() => avDownloadBlob(`${genCode || 'agent'}-Agent.md`, agentMdText)}
-          onViewMemory={() => openGenViewer('memory')}
-          onDownloadMemory={() => avDownloadBlob(`${genCode || 'agent'}-Memory.md`, memoryMdText)}
-        />
-      )}
-
-      <section>
-        <div className="av-registry-label-row">
-          <div className="av-registry-label">AGENT 注册表</div>
-          <div className="av-registry-rule" />
-        </div>
-        <div className="av-registry-grid">
-          {agents.length === 0 ? (
-            <div className="av-registry-empty">{agentsLoaded ? '暂无 Agent，创建第一个吧' : '加载中…'}</div>
-          ) : (
-            agents.map((a) => (
-              <AgentCard
-                key={a.id}
-                agent={a}
-                isNew={a.id === justRegisteredId}
-                onOpenFile={openRegistryViewer}
-                onDelete={requestDelete}
-                canDelete={canDelete}
-                showEntitlement={showEntitlement}
-              />
-            ))
-          )}
-        </div>
-      </section>
+          <div className="av-runtime-note"><strong>DeepSeek Harness 数字员工</strong><p>五岗由外部运行时执行，此处展示已登记能力与同步调用统计。创建按钮生成 Agent 定义，不代表已部署到外部运行时。</p></div>
+        </aside>
+      </div>
 
       <MdViewerModal viewer={viewer} onClose={() => setViewer(null)} />
       <DeleteConfirmModal
@@ -796,3 +822,5 @@ function AgentsView({ agents = [], agentsMeta = {}, agentsLoaded = false, agents
 }
 
 Object.assign(window, { AgentsView });
+
+// dsh-metrics-v1

@@ -126,7 +126,22 @@ function ScBarRanking({ totals, skills }) {
     const nameBySlug = {};
     (skills || []).forEach((s) => { nameBySlug[s.slug] = s.name; });
     return Object.entries(totals || {})
-      .map(([slug, t]) => ({ slug, name: nameBySlug[slug] || slug, events: (t && t.events) || 0 }))
+      .map(([slug, t]) => {
+        const rawName = nameBySlug[slug] || slug;
+        const code = t && t.bound_agent && t.bound_agent.code ? String(t.bound_agent.code) : '';
+        const alreadyPrefixed = code && rawName.startsWith(`[${code}]`);
+        const displayName = code && !alreadyPrefixed ? `[${code}] ${rawName}` : rawName;
+        return {
+          slug,
+          code,
+          rawName,
+          alreadyPrefixed,
+          name: displayName,
+          events: (t && t.events) || 0,
+          todayCalls: t && t.today_calls != null ? t.today_calls : null,
+          weekCalls: t && t.week_calls != null ? t.week_calls : null,
+        };
+      })
       .filter((r) => r.events > 0)
       .sort((a, b) => b.events - a.events)
       .slice(0, 8);
@@ -137,11 +152,26 @@ function ScBarRanking({ totals, skills }) {
   return (
     <div className="slc-rank">
       {rows.map((r, i) => (
-        <div className="slc-rank-row" key={r.slug} title={`${r.name} · ${r.events} 次事件`}>
+        <div
+          className="slc-rank-row"
+          key={r.slug}
+          title={`${r.name} · ${r.events} 次事件${r.todayCalls != null ? `（今日 ${r.todayCalls} 次 / 本周 ${r.weekCalls || 0} 次）` : ''}`}
+        >
           <span className="slc-rank-idx">{i + 1}</span>
-          <span className="slc-rank-name">{r.name}</span>
+          <span className="slc-rank-name" style={{ width: '184px' }}>
+            {r.code && !r.alreadyPrefixed ? (
+              <><strong style={{ fontFamily: 'var(--font-mono)', color: 'var(--blue)', fontWeight: 700 }}>{`[${r.code}]`}</strong>{` ${r.rawName}`}</>
+            ) : r.name}
+          </span>
           <span className="slc-rank-track">
-            <i className="slc-rank-fill" style={{ width: `${Math.max(2, (r.events / max) * 100)}%`, animationDelay: `${i * 60}ms` }} />
+            <i
+              className="slc-rank-fill"
+              style={{
+                width: `${Math.max(2, (r.events / max) * 100)}%`,
+                animationDelay: `${i * 60}ms`,
+                transition: 'width 0.35s ease',
+              }}
+            />
           </span>
           <span className="slc-rank-num">{r.events}</span>
         </div>
@@ -272,6 +302,7 @@ function ScTimeline({ events }) {
 
 // ─── 库级概览区（热力图卡 + 排行卡，可折叠，默认展开）───────────────────────
 function SkillStatsOverview({ stats, error, loading }) {
+  const dsh = stats?.dsh_counts_status === "snapshot" ? stats.dsh_summary : null;
   return (
     <details className="slc-overview" open>
       <summary>
@@ -285,17 +316,182 @@ function SkillStatsOverview({ stats, error, loading }) {
       ) : !stats ? (
         <div className="slc slc-card"><ScEmpty text={loading ? '统计加载中…' : '暂无统计数据'} /></div>
       ) : (
-        <div className="slc-cards">
-          <ScChartCard title={`${stats.days} 天使用热力图`} foot={stats.mapping_note}>
-            <ScHeatmap series={stats.daily_total} start={stats.start} days={stats.days} hoverUnit="次" />
-          </ScChartCard>
-          <ScChartCard title="Skill 用量排行 · TOP 8" foot={stats.mapping_note}>
-            <ScBarRanking totals={stats.totals} skills={stats.skills} />
-          </ScChartCard>
-        </div>
+        <>
+          {stats.dsh_counts_status === "unavailable" && <div className="av-fetch-warn">五岗调用统计待同步 · 当前调用数未知</div>}
+          {dsh && (
+            <div
+              className="slc"
+              style={{
+                marginBottom: '12px',
+                padding: '11px 14px',
+                borderRadius: '10px',
+                border: '1px solid var(--accent-line)',
+                background: 'linear-gradient(135deg, var(--panel) 0%, color-mix(in srgb, var(--blue-soft) 45%, var(--panel)) 55%, color-mix(in srgb, var(--accent-soft) 50%, var(--panel)) 100%)',
+                boxShadow: 'var(--shadow-sm)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                  marginBottom: '9px',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: 'var(--ink)',
+                    letterSpacing: '0.02em',
+                  }}
+                >
+                  <span
+                    style={{
+                      width: '7px',
+                      height: '7px',
+                      borderRadius: '50%',
+                      background: 'var(--green)',
+                      boxShadow: '0 0 0 3px var(--green-soft)',
+                      flex: 'none',
+                    }}
+                  />
+                  <span>DeepSeek Harness · 五岗今日{dshSourceText(stats.dsh_sources?.today)}</span>
+                </div>
+                <span
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: '10px',
+                    fontWeight: 600,
+                    color: 'var(--green)',
+                    background: 'var(--green-soft)',
+                    border: '1px solid color-mix(in srgb, var(--green) 35%, transparent)',
+                    borderRadius: '999px',
+                    padding: '1px 8px',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  ● 定时读取快照 (3.5s)
+                </span>
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                  gap: '10px',
+                }}
+              >
+                <div
+                  style={{
+                    background: 'var(--panel-2)',
+                    border: '1px solid var(--line)',
+                    borderRadius: '8px',
+                    padding: '8px 11px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '3px',
+                    minWidth: 0,
+                  }}
+                >
+                  <span style={{ fontSize: '10.5px', color: 'var(--muted)', fontWeight: 500 }}>绑定数字员工 / 专属 Skill</span>
+                  <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--blue)' }}>已登记 {Object.values(stats.totals || {}).filter(t => t.bound_agent).length} 个数字员工定义</span>
+                </div>
+                <div
+                  style={{
+                    background: 'var(--panel-2)',
+                    border: '1px solid var(--line)',
+                    borderRadius: '8px',
+                    padding: '8px 11px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '3px',
+                    minWidth: 0,
+                  }}
+                >
+                  <span style={{ fontSize: '10.5px', color: 'var(--muted)', fontWeight: 500 }}>本周调用（含预置）</span>
+                  <span style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
+                    {`${dsh.week_total ?? 0} 次`}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    background: 'color-mix(in srgb, var(--accent-soft) 50%, var(--panel-2))',
+                    border: '1px solid var(--accent-line)',
+                    borderRadius: '8px',
+                    padding: '8px 11px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '3px',
+                    minWidth: 0,
+                  }}
+                >
+                  <span style={{ fontSize: '10.5px', color: 'var(--ink-3)', fontWeight: 600 }}>今日调用（含预置）</span>
+                  <span
+                    style={{
+                      fontSize: '13px',
+                      fontWeight: 700,
+                      color: 'var(--accent)',
+                      fontFamily: 'var(--font-mono)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                    title={`🔥 ${dsh.today_total ?? 0} 次（含演示预置，按快照更新）`}
+                  >
+                    {`🔥 ${dsh.today_total ?? 0} 次`}
+                    <span style={{ fontSize: '10.5px', fontWeight: 500, color: 'var(--ink-3)', fontFamily: 'var(--font-sans)' }}>（含演示预置，按快照更新）</span>
+                  </span>
+                </div>
+                <div
+                  style={{
+                    background: 'var(--panel-2)',
+                    border: '1px solid var(--line)',
+                    borderRadius: '8px',
+                    padding: '8px 11px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '3px',
+                    minWidth: 0,
+                  }}
+                >
+                  <span style={{ fontSize: '10.5px', color: 'var(--muted)', fontWeight: 500 }}>今日调用最多（含预置）</span>
+                  <span
+                    style={{
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      color: 'var(--ink)',
+                      fontFamily: 'var(--font-mono)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                    title={`${dsh.hotspot_skill || '—'}（今日 ${dsh.hotspot_today || 0} 次）`}
+                  >
+                    {`${dsh.hotspot_skill || '—'}（今日 ${dsh.hotspot_today || 0} 次）`}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+          <div className="slc-cards">
+            <ScChartCard title={`${stats.days} 天使用热力图`} foot={stats.mapping_note}>
+              <ScHeatmap series={stats.daily_total} start={stats.start} days={stats.days} hoverUnit="次" />
+            </ScChartCard>
+            <ScChartCard title="Skill 用量排行 · TOP 8" foot={stats.mapping_note}>
+              <ScBarRanking totals={stats.totals} skills={stats.skills} />
+            </ScChartCard>
+          </div>
+        </>
       )}
     </details>
   );
 }
 
 Object.assign(window, { ScChartCard, ScHeatmap, ScBarRanking, ScSparkline, ScTimeline, SkillStatsOverview });
+
+// dsh-metrics-v1

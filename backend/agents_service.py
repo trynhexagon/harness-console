@@ -28,11 +28,11 @@ from typing import AsyncIterator, Optional
 
 from . import auth, db
 from .agent_check import CheckItem, run_checks
-from .deepseek_client import chat_complete, has_api_key, stream_chat
+from .deepseek_client import MODEL, chat_complete, has_api_key, stream_chat
 
 FAKE = os.environ.get("HERMES_FAKE_LLM", "0") == "1"
-MODEL_PLANNER = os.environ.get("MODEL_PLANNER", "deepseek-v4-pro")
-MODEL_EXECUTOR = os.environ.get("MODEL_EXECUTOR", "deepseek-v4-pro")
+MODEL_PLANNER = os.environ.get("MODEL_PLANNER") or MODEL
+MODEL_EXECUTOR = os.environ.get("MODEL_EXECUTOR") or MODEL
 MAX_ATTEMPTS = 3
 
 # 2026-07 迭代增量：运行时更名 `claude-code` -> `opencode`（去 Claude Code

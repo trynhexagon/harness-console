@@ -51,6 +51,14 @@ from .llm_json import extract_json
 
 EVOLVABLE_KINDS = ("diagram", "doc")
 
+DSH_SKILL_AGENT_MAP = {
+    "de01-tower-rent-quote": {"code": "DE-01", "name": "租赁费测算与共享报价专员", "stage": "阶段一·活动01", "runtime": "DeepSeek Harness"},
+    "de02-cmcc-5batch-gatekeeper": {"code": "DE-02", "name": "移动五批起租合规门禁巡检员", "stage": "阶段二·活动08", "runtime": "DeepSeek Harness"},
+    "de03-stock-change-rebind-audit": {"code": "DE-03", "name": "存量四类变更改绑与日审稽核员", "stage": "阶段三·活动09", "runtime": "DeepSeek Harness"},
+    "de04-clean-35split-21reconcile": {"code": "DE-04", "name": "月初套表清洗·35表拆包与21表调平员", "stage": "阶段四·活动15", "runtime": "DeepSeek Harness"},
+    "de05-accrual-fullrev-report": {"code": "DE-05", "name": "月末4表计提与全口径经营分析员", "stage": "阶段五·活动19", "runtime": "DeepSeek Harness"},
+}
+
 # --------------------------------------------------------------------------
 # T2 · read models
 # --------------------------------------------------------------------------
@@ -90,7 +98,10 @@ def list_skills_summary(ctx: auth.Ctx) -> list[dict]:
         card["published_version"] = _version_card(pub) if pub else None
         card["versions_count"] = db.count_versions_for_skill(sd["id"])
         card["evolutions_count"] = db.count_skill_evolutions_for_tenant(sd["id"], ctx.tenant_id)
+        bound = DSH_SKILL_AGENT_MAP.get(sd["slug"]) if _dsh_tenant(ctx.tenant_id) else None
+        card["bound_agent"] = dict(bound) if bound else None
         out.append(card)
+    out.sort(key=lambda c: (0, c["bound_agent"]["code"]) if c.get("bound_agent") else (1, ""))
     return out
 
 
@@ -132,10 +143,58 @@ STATS_ARTIFACT_TYPE_TO_SLUG = {
 STATS_PDF_SLUG = "pdf-export"  # usage_log kind='pdf' → pdf-export
 
 STATS_MAPPING_NOTE = (
-    "使用量为映射估算：diagram_arch→arch-diagram-service；diagram_flow→swimlane-renderer；"
-    "doc→doc-persist；usage_log kind=pdf→pdf-export；mermaid-lite 为前端渲染不可观测；"
-    "演示条目无真实事件；事件按 artifact 落盘行计数（一次图谱生成产 SVG+PNG(+动图) 记 2-3 行）"
+    "账单五岗使用本地同步的按日汇总快照，分别统计演示预置、实测派工与其他来源。"
+    "今日按本地日期，本周自周一起算，均限所选窗口。其余技能按产物与使用记录映射估算，"
+    "同一次生成的多个产物按产物行数分别计数。"
 )
+
+
+def _dsh_tenant(tenant_id):
+    return type(tenant_id) is int and tenant_id == 1
+
+
+def _read_dsh_counts(tenant_id, date_index, week_start, today, series):
+    """Merge the allowlisted day/skill aggregates. Never return raw events or trust foreign tenants."""
+    if not _dsh_tenant(tenant_id):
+        return None
+    limit = 2 * 1024 * 1024
+    try:
+        with open(os.path.join(db.DATA_DIR, "dsh-five-counts.json"), "rb") as stream:
+            raw = stream.read(limit + 1)
+        if len(raw) > limit:
+            return None
+        doc = json.loads(raw)
+    except (OSError, ValueError, RecursionError):
+        return None
+    if (not isinstance(doc, dict) or type(doc.get("version")) is not int or doc["version"] != 1
+            or not _dsh_tenant(doc.get("tenant")) or not isinstance(doc.get("days"), dict)):
+        return None
+
+    kinds = ("seed", "live", "other")
+    buckets = {k: {s: dict.fromkeys(kinds, 0) for s in DSH_SKILL_AGENT_MAP}
+               for k in ("today", "week", "window")}
+    for day, values in doc["days"].items():
+        # Membership in the generated ISO date window also rejects future or impossible dates.
+        if day not in date_index or not isinstance(values, dict):
+            continue
+        for slug, counts in values.items():
+            if slug not in DSH_SKILL_AGENT_MAP or not isinstance(counts, dict):
+                continue
+            if not all(type(counts.get(k)) is int and 0 <= counts[k] <= 1_000_000_000 for k in kinds):
+                continue
+            total = sum(counts[k] for k in kinds)
+            if not total:
+                continue
+            series.setdefault(slug, [0] * len(date_index))[date_index[day]] += total
+            for period in ("window", "week", "today"):
+                if (period == "week" and day < week_start) or (period == "today" and day != today):
+                    continue
+                for k in kinds:
+                    buckets[period][slug][k] += counts[k]
+    split = {period: {k: sum(row[k] for row in per_skill.values()) for k in kinds}
+             for period, per_skill in buckets.items()}
+    return {**split, "by_skill": buckets["today"], "week_by_skill": buckets["week"],
+            "window_by_skill": buckets["window"]}
 
 
 def _stats_local_date(iso_str) -> Optional[str]:
@@ -174,11 +233,15 @@ def get_skills_stats(ctx: auth.Ctx, days: int = STATS_DEFAULT_DAYS) -> dict:
         days = STATS_DEFAULT_DAYS
     days = max(1, min(days, STATS_MAX_DAYS))
     today = db.now().date()
+    today_iso = today.isoformat()
+    week_monday_iso = (today - timedelta(days=today.weekday())).isoformat()
     start = today - timedelta(days=days - 1)
     start_iso = start.isoformat()
     # SQL 窗口放宽一天兜时区差，Python 精确归日后窗口外行自然落不进 index。
     since_iso = (start - timedelta(days=1)).isoformat()
-    date_index = {(start + timedelta(days=i)).isoformat(): i for i in range(days)}
+    window_dates = [(start + timedelta(days=i)).isoformat() for i in range(days)]
+    date_index = {d: i for i, d in enumerate(window_dates)}
+    week_indices = [i for i, d in enumerate(window_dates) if d >= week_monday_iso]
 
     skill_defs = db.list_skill_defs()
     artifact_rows = db.list_artifact_events_for_stats(
@@ -204,6 +267,7 @@ def get_skills_stats(ctx: auth.Ctx, days: int = STATS_DEFAULT_DAYS) -> dict:
         _bump(STATS_ARTIFACT_TYPE_TO_SLUG[r["type"]], _stats_local_date(r["created_at"]), is_artifact=True)
     for r in pdf_rows:
         _bump(STATS_PDF_SLUG, _stats_local_date(r["created_at"]), is_artifact=False)
+    dsh_sources = _read_dsh_counts(ctx.tenant_id, date_index, week_monday_iso, today_iso, series)
 
     daily_total = [0] * days
     for values in series.values():
@@ -246,15 +310,68 @@ def get_skills_stats(ctx: auth.Ctx, days: int = STATS_DEFAULT_DAYS) -> dict:
 
     events.sort(key=lambda ev: ev["date"])
 
+    def _resolve_bound_agent(slug: str) -> Optional[dict]:
+        if _dsh_tenant(ctx.tenant_id) and slug in DSH_SKILL_AGENT_MAP:
+            return dict(DSH_SKILL_AGENT_MAP[slug])
+        return None
+
+    name_by_slug: dict[str, str] = {}
     totals = {}
     for sd in skill_defs:
         slug = sd["slug"]
+        name_by_slug[slug] = sd["name"]
+        vals = series.get(slug)
         totals[slug] = {
-            "events": sum(series.get(slug, ())),
+            "events": sum(vals) if vals else 0,
             "artifacts": artifact_counts.get(slug, 0),
             "versions": versions_count.get(slug, 0),
             "evolutions": evolutions_count.get(slug, 0),
+            "today_calls": vals[-1] if (vals and window_dates[-1] == today_iso) else 0,
+            "week_calls": sum(vals[i] for i in week_indices) if vals else 0,
+            "bound_agent": _resolve_bound_agent(slug),
         }
+    for slug, vals in series.items():
+        if slug not in totals:
+            totals[slug] = {
+                "events": sum(vals),
+                "artifacts": artifact_counts.get(slug, 0),
+                "versions": versions_count.get(slug, 0),
+                "evolutions": evolutions_count.get(slug, 0),
+                "today_calls": vals[-1] if (vals and window_dates[-1] == today_iso) else 0,
+                "week_calls": sum(vals[i] for i in week_indices) if vals else 0,
+                "bound_agent": _resolve_bound_agent(slug),
+            }
+
+    dsh_slugs = [slug for slug in DSH_SKILL_AGENT_MAP if slug in name_by_slug] if _dsh_tenant(ctx.tenant_id) else []
+    dsh_week_total = sum(totals.get(s, {}).get("week_calls", 0) for s in dsh_slugs)
+    dsh_today_total = sum(totals.get(s, {}).get("today_calls", 0) for s in dsh_slugs)
+
+    hotspot_skill: Optional[str] = None
+    hotspot_today = 0
+    if dsh_slugs:
+        best_slug = max(
+            dsh_slugs,
+            key=lambda s: (
+                totals.get(s, {}).get("today_calls", 0),
+                totals.get(s, {}).get("week_calls", 0),
+                totals.get(s, {}).get("events", 0),
+            ),
+        )
+        best_stat = totals.get(best_slug, {})
+        if (best_stat.get("today_calls", 0) > 0
+                or best_stat.get("week_calls", 0) > 0
+                or best_stat.get("events", 0) > 0):
+            code = DSH_SKILL_AGENT_MAP[best_slug]["code"]
+            raw_name = (name_by_slug.get(best_slug) or DSH_SKILL_AGENT_MAP[best_slug]["name"]).removeprefix(code + " ")
+            hotspot_skill = raw_name if raw_name.startswith(f"[{code}]") else f"[{code}] {raw_name}"
+            hotspot_today = best_stat.get("today_calls", 0)
+
+    dsh_summary = {
+        "week_total": dsh_week_total,
+        "today_total": dsh_today_total,
+        "hotspot_skill": hotspot_skill,
+        "hotspot_today": hotspot_today,
+    }
 
     return {
         "days": days,
@@ -264,8 +381,11 @@ def get_skills_stats(ctx: auth.Ctx, days: int = STATS_DEFAULT_DAYS) -> dict:
         "series": series,
         "daily_total": daily_total,
         "totals": totals,
+        "dsh_summary": dsh_summary,
+        "dsh_sources": dsh_sources,
+        "dsh_counts_status": ("unavailable" if dsh_sources is None else "snapshot") if dsh_slugs else "not_applicable",
         "events": events,
-        "mapping_note": STATS_MAPPING_NOTE,
+        "mapping_note": ("五岗快照暂不可用，计数待同步。" if dsh_slugs and dsh_sources is None else STATS_MAPPING_NOTE),
     }
 
 

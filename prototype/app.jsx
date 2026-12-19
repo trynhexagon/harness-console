@@ -42,7 +42,10 @@ function App() {
   // the ?goal= param, prefill the composer, and clear the query string.
   const [view, setView] = useStateApp(() => {
     try {
-      return new URLSearchParams(window.location.search).get('goal') ? 'agents' : 'projects';
+      const q = new URLSearchParams(window.location.search);
+      if (q.get('goal')) return 'agents';
+      const v = q.get('view');
+      return ['library', 'agents', 'console', 'market', 'settings'].includes(v) ? v : 'projects';
     } catch (e) {
       return 'projects';
     }
@@ -126,6 +129,7 @@ function App() {
   // own fetch (MarketView) knows to re-fetch for the new identity even
   // though its props otherwise wouldn't change.
   const [authVersion, setAuthVersion] = useStateApp(0);
+  const billing = useDshBilling(view === 'console' || view === 'agents', authVersion);
   const [authToast, setAuthToast] = useStateApp('');
   const authToastTimerRef = useRefApp(null);
   const refreshMe = useCallbackApp(async () => {
@@ -244,14 +248,14 @@ function App() {
       <div className="app-body">
         <NavRail view={view} setView={setView} agentsCount={agentsList.length} />
         {view === 'console' && (
-          <ConsoleMonitor
+          <ConsoleMonitor billing={billing}
             monitor={monitor}
             monitorError={monitorError}
             monitorLoaded={monitorLoaded}
           />
         )}
         {view === 'agents' && (
-          <AgentsView
+          <AgentsView billing={billing}
             agents={agentsList}
             agentsMeta={agentsMeta}
             agentsLoaded={agentsLoaded}
@@ -261,7 +265,7 @@ function App() {
           />
         )}
         {view === 'market' && (
-          <MarketView me={me} authVersion={authVersion} onNavigate={setView} />
+          <MarketView key={authVersion} me={me} authVersion={authVersion} onNavigate={setView} />
         )}
         {view === 'projects' && (
           <ProjectsView
@@ -275,7 +279,7 @@ function App() {
         )}
         {/* authVersion（2026-07 图表增量）：Library 自持 stats/skills 两个
             fetch，登录/登出时靠它重拉（同 MarketView 的既有模式）。 */}
-        {view === 'library' && <SkillLibraryView me={me} authVersion={authVersion} />}
+        {view === 'library' && <SkillLibraryView key={authVersion} me={me} authVersion={authVersion} />}
         {view === 'settings' && <SettingsView me={me} />}
       </div>
 
@@ -302,3 +306,5 @@ function App() {
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+
+// dsh-metrics-v1

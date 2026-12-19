@@ -64,59 +64,30 @@ function WorkspaceSection() {
 }
 
 function ModelsSection() {
-  const [models, setModels] = useSV({
-    req: { provider: 'anthropic', model: 'claude-sonnet-4.5', temp: 0.3 },
-    prd: { provider: 'openai', model: 'gpt-4.1', temp: 0.2 },
-    proto: { provider: 'anthropic', model: 'claude-opus-4', temp: 0.5 },
-    // Doc E ⑨：两新增内置 Agent（PRM-05 promo / FBK-06 feedback）的模型默认值。
-    // 键必须与 HERMES_AGENTS 里对应条目的 id 一致——ModelsSection 用 models[a.id]
-    // 索引，缺键会读到 undefined.provider 而崩。
-    promo: { provider: 'anthropic', model: 'claude-sonnet-4.5', temp: 0.6 },
-    feedback: { provider: 'openai', model: 'gpt-4.1', temp: 0.3 },
-  });
-  // 防御：若将来又新增 Agent 但漏配上面的默认，用兜底避免 models[a.id] 为 undefined 崩溃。
-  const modelFor = (id) => models[id] || { provider: 'anthropic', model: '', temp: 0.3 };
-  const agents = window.HERMES_AGENTS;
-  const update = (id, key, val) => setModels(prev => ({ ...prev, [id]: { ...prev[id], [key]: val } }));
-  return (
-    <>
-      <h3 className="set-h3">Agent 模型配置</h3>
-      <p className="set-h3-sub">Hermes 模型无关 — 每个 Agent 可独立选择不同 provider 与模型，温度等推理参数也按 Agent 维度控制。</p>
-      {agents.map(a => {
-        const m = modelFor(a.id);
-        return (
-        <div className="set-card" key={a.id}>
-          <div className="set-card-head">
-            <span className="agent-glyph" style={{ background: a.color }}>{a.code.split('-')[0]}</span>
-            <b>{a.name}</b>
-            <span className="set-tag">{a.code}</span>
-          </div>
-          <div className="set-card-body">
-            <Field label="Provider">
-              <select className="proj-search" style={{ width: 180, appearance: 'auto' }}
-                      value={m.provider} onChange={(e) => update(a.id, 'provider', e.target.value)}>
-                <option value="anthropic">Anthropic</option>
-                <option value="openai">OpenAI</option>
-                <option value="qwen">通义千问</option>
-                <option value="zhipu">智谱 GLM</option>
-                <option value="local">本地 vLLM</option>
-              </select>
-            </Field>
-            <Field label="模型">
-              <input className="proj-search" style={{ width: 240 }}
-                     value={m.model} onChange={(e) => update(a.id, 'model', e.target.value)} />
-            </Field>
-            <Field label="Temperature" hint={`${m.temp}`}>
-              <input type="range" min="0" max="1" step="0.1" value={m.temp}
-                     onChange={(e) => update(a.id, 'temp', Number(e.target.value))}
-                     style={{ width: 200 }} />
-            </Field>
-          </div>
-        </div>
-        );
-      })}
-    </>
-  );
+  const [health, setHealth] = useSV(null);
+  const [error, setError] = useSV('');
+  useEffectSV(() => {
+    let active = true;
+    hzFetch('/api/health').then(r => { if (!r.ok) throw Error('HTTP ' + r.status); return r.json(); })
+      .then(j => { if (active) setHealth(j); }).catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, []);
+  return <>
+    <h3 className="set-h3">当前模型连接</h3>
+    <p className="set-h3-sub">显示服务端实际配置。修改部署环境配置并重启后生效，密钥不在浏览器中展示。</p>
+    {error && <div className="av-fetch-warn">连接信息加载失败：{error}</div>}
+    {!health ? <p>正在读取模型配置…</p> : <div className="set-card"><div className="set-card-body">
+      {[['Provider', health.provider], ['协议', health.protocol || 'chat-completions'],
+        ['网关地址', health.base_url], ['主模型', health.model], ['规划 / 检查 / 评估', health.planner_model],
+        ['执行', health.executor_model], ['模式', health.fake_mode ? '合成演示 · 未调用模型' : '真实调用模式'],
+        ['凭据状态', health.fake_mode ? '演示模式无需凭据' : health.tenant_key_configured ? '已配置（不代表连接已验证）' : '未配置']].map(([label,value]) =>
+          <Field key={label} label={label}><span style={{overflowWrap:'anywhere'}}>{value || '未配置'}</span></Field>)}
+    </div></div>}
+    <h3 className="set-h3">兼容模型网关</h3>
+    <p className="set-h3-sub">通过 LLM_PROVIDER、LLM_BASE_URL、LLM_MODEL、LLM_API_KEY 接入兼容 Chat Completions 的网关；规划与执行可用 MODEL_PLANNER / MODEL_EXECUTOR 分别覆盖。当前单网关配置，工具调用与多模态需另行适配。</p>
+    <h3 className="set-h3">外部数字员工</h3>
+    <p className="set-h3-sub">DeepSeek Harness 的模型与权限由其运行时管理；Console 展示已登记的五岗定义和同步统计。</p>
+  </>;
 }
 
 function MemorySection() {
@@ -384,7 +355,7 @@ function SettingsView({ me }) {
 
   const sectionContent = {
     workspace: <WorkspaceSection />,
-    models: <ModelsSection />,
+    models: <ModelsSection key={String(me?.tenant?.id) + String(me?.authenticated)} />,
     memory: <MemorySection />,
     tools: <ToolsSection />,
     rbac: <RbacSection me={me} />,
@@ -398,7 +369,7 @@ function SettingsView({ me }) {
       <div className="proj-head">
         <div className="proj-head-l">
           <h1>Settings</h1>
-          <p>工作区级配置。Hermes 作为企业 Agent 底座的所有能力 — 模型、记忆、工具、权限、配额、合规 — 都在这里集中管理。</p>
+          <p>模型连接读取实际服务端配置；权限与审计按当前身份展示。其余配置页为设计预览，交互不会保存到服务端。</p>
         </div>
       </div>
       <div className="set-shell">

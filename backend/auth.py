@@ -39,7 +39,7 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 
 from . import db
 
@@ -252,6 +252,8 @@ def get_ctx(request: Request) -> Ctx:
                 )
             except (KeyError, ValueError, TypeError):
                 pass  # malformed claims → fall through to default
+    if os.getenv("HERMES_REQUIRE_AUTH", "0") == "1":
+        raise HTTPException(status_code=401, detail="Authentication required")
     return _default_ctx()
 
 
@@ -318,8 +320,14 @@ def login(*, slug: str, name: str, password: str) -> tuple[int, dict]:
 
 
 def me_payload(ctx: Ctx) -> dict:
+    # Display the current organization name even for an existing login or a local demo.
+    # Identity, permissions and tenant boundaries continue to come from the original context.
+    tenant = ctx.tenant_dict()
+    row = db.get_tenant(ctx.tenant_id)
+    if row and row["slug"] == ctx.tenant_slug:
+        tenant["name"] = row["name"]
     return {
-        "tenant": ctx.tenant_dict(),
+        "tenant": tenant,
         "user": ctx.user_dict(),
         "role": ctx.role,
         "authenticated": ctx.authenticated,

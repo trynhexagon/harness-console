@@ -21,8 +21,10 @@ from typing import AsyncIterator, Optional, Tuple
 
 import httpx
 
-BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1")
-MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-v4-pro")
+# Generic Chat Completions gateways; legacy DeepSeek variables remain supported.
+PROVIDER = os.getenv("LLM_PROVIDER", "deepseek").strip() or "deepseek"
+BASE_URL = (os.getenv("LLM_BASE_URL") or os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1")).rstrip("/")
+MODEL = os.getenv("LLM_MODEL") or os.getenv("DEEPSEEK_MODEL", "deepseek-v4-pro")
 
 DEFAULT_TIMEOUT_S = 180.0  # generous ceiling for the *live pipeline* stage calls (unchanged default)
 
@@ -35,14 +37,19 @@ def resolve_api_key(tenant_slug: Optional[str] = None) -> str:
     """Per-tenant key first (`DEEPSEEK_API_KEY__<SLUG>`), else the global
     `DEEPSEEK_API_KEY`. Raises if neither is set — same failure contract as
     the pre-existing `_api_key()` it replaces."""
+    # Bind keys to the selected configuration family. A legacy tenant key
+    # must never be forwarded to a newly configured compatible gateway.
+    generic = any(os.getenv(k, "").strip() for k in ("LLM_PROVIDER", "LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY"))
+    prefix = "LLM_API_KEY" if generic else "DEEPSEEK_API_KEY"
     if tenant_slug:
-        scoped = os.getenv(f"DEEPSEEK_API_KEY__{_env_suffix_for_slug(tenant_slug)}", "").strip()
+        scoped = os.getenv(f"{prefix}__{_env_suffix_for_slug(tenant_slug)}", "").strip()
         if scoped:
             return scoped
-    key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+    key = os.getenv(prefix, "").strip()
     if not key:
-        raise RuntimeError("DEEPSEEK_API_KEY is not set (see .env.example)")
+        raise RuntimeError(f"{prefix} is not set (see .env.example)")
     return key
+
 
 
 def _api_key() -> str:
@@ -55,9 +62,12 @@ def has_api_key(tenant_slug: Optional[str] = None) -> bool:
     loop on a guaranteed-to-fail config error. With `tenant_slug`, reports
     whether *that tenant's* effective key (scoped-or-global) is configured —
     used by `GET /api/health`'s `tenant_key_configured`."""
-    if tenant_slug and os.getenv(f"DEEPSEEK_API_KEY__{_env_suffix_for_slug(tenant_slug)}", "").strip():
+    try:
+        resolve_api_key(tenant_slug)
         return True
-    return bool(os.getenv("DEEPSEEK_API_KEY", "").strip())
+    except RuntimeError:
+        return False
+
 
 
 async def stream_chat(
@@ -112,10 +122,15 @@ async def stream_chat(
                 if data == "[DONE]":
                     break
                 try:
-                    delta = json.loads(data)["choices"][0]["delta"]
-                except (json.JSONDecodeError, KeyError, IndexError):
+                    event = json.loads(data)
+                    if isinstance(event, dict) and event.get("error"):
+                        raise RuntimeError("Model gateway returned a streaming error")
+                    delta = event["choices"][0]["delta"]
+                except (json.JSONDecodeError, KeyError, IndexError, TypeError):
                     continue
-                reasoning = delta.get("reasoning_content")
+                if not isinstance(delta, dict):
+                    continue
+                reasoning = delta.get("reasoning_content") or delta.get("reasoning")
                 if reasoning:
                     yield ("reasoning", reasoning)
                 content = delta.get("content")

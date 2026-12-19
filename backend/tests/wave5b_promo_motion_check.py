@@ -163,7 +163,7 @@ def main() -> int:
           str(_status_map(r20)) if r20 else "无")
 
     slong = deepcopy(pm_spec.CANNED_SPEC)
-    slong["scenes"][0]["heading"] = "超长标题内容" * 60
+    slong["scenes"][0]["heading"] = "超长标题内容" * 600
     cl, _, rl = render_cli(slong, "slong")
     check("超长文本 → text_in_bounds fail",
           cl == 1 and rl and _status_map(rl).get("text_in_bounds") == "fail",

@@ -1833,8 +1833,10 @@ button { font-family: inherit; }
   --av-overlay: rgba(30, 34, 44, 0.35);
   height: 100%;
   overflow-y: auto;
-  max-width: 1200px;
-  margin: 0 auto;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
   padding: 26px 30px 80px;
   display: flex;
   flex-direction: column;
@@ -2586,4 +2588,47 @@ button { font-family: inherit; }
 /* 动画降级：prefers-reduced-motion 时热力图渐入/排行条生长/时间线点渐入全关 */
 @media (prefers-reduced-motion: reduce) {
   .slc-hm-cell, .slc-rank-fill, .slc-tl-pt { animation: none; }
+}
+
+/* Console 0.7: a single workspace hierarchy across screen sizes. */
+.app-body { grid-template-columns: 52px minmax(0, 1fr); }
+.agents-view { padding: 30px clamp(18px, 2.5vw, 48px) 50px; gap: 24px; }
+.av-eyebrow { color: var(--accent); font: 10px var(--font-mono); letter-spacing: .14em; margin-bottom: 10px; }
+.av-head h2 { font-size: 28px; }
+.av-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 28px; align-items: start; }
+.av-catalog, .av-create-aside { min-width: 0; }
+.av-create-aside { border-left: 1px solid var(--line); padding-left: 24px; }
+.av-aside-intro span { color: var(--ink); font-size: 15px; font-weight: 700; }
+.av-aside-intro p, .av-runtime-note p { font-size: 12px; line-height: 1.8; color: var(--ink-3); }
+.av-composer { padding: 16px; border-radius: 12px; }
+.av-composer textarea { min-height: 118px; }
+.av-composer-row { gap: 10px; }
+.av-composer .av-chip { display: none; }
+.av-composer .av-create-btn { width: 100%; }
+.av-pipeline-hint { line-height: 1.8; }
+.av-runtime-note { margin-top: 22px; padding: 16px; background: var(--panel-2); border-radius: 12px; font-size: 12px; color: var(--ink-2); }
+.av-catalog-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin: 18px 0 22px; }
+.av-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+.av-tabs button { padding: 8px 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink-3); cursor: pointer; font: inherit; font-size: 12px; }
+.av-tabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--line-2); }
+.av-catalog-tools input { padding: 9px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); color: var(--ink); width: 230px; max-width: 100%; font: inherit; font-size: 12px; }
+.av-registry-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 16px; }
+.av-card { padding: 20px; gap: 14px; }
+.av-card-row { flex-wrap: wrap; }
+.av-card-name { flex: 1; min-width: 130px; line-height: 1.5; }
+.av-card-codeline { flex-wrap: wrap; }
+.av-card-desc { flex: 1; }
+.av-card-footer { flex-wrap: wrap; }
+.av-card-runtime { white-space: normal; }
+@media (min-width: 1900px) { .av-workspace { grid-template-columns: minmax(0, 1fr) 380px; } }
+@media (max-width: 1100px) { .av-workspace { grid-template-columns: 1fr; } .av-create-aside { border-left: 0; border-top: 1px solid var(--line); padding: 24px 0 0; } }
+@media (max-width: 600px) { .agents-view { padding: 20px 14px 40px; } .av-head h2 { font-size: 23px; } .av-role-badges { width: 100%; } .av-catalog-tools input { width: 100%; } .av-card { padding: 16px; } }
+.app { grid-template-columns: minmax(0, 1fr); }
+.hdr, .app-body { min-width: 0; }
+@media (max-width: 700px) {
+  .hdr { gap: 8px; padding: 0 10px; }
+  .hdr-brand { padding-right: 8px; }
+  .hdr-crumbs .sep, .hdr-crumbs .cur, .hdr-run, .pagenav { display: none; }
+  .av-role-badge { white-space: normal; line-height: 1.6; overflow-wrap: anywhere; }
+  .av-count { white-space: normal; line-height: 1.6; }
 }

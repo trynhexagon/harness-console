@@ -157,7 +157,7 @@ function TenantAuthModal({ mode, onClose, onSuccess }) {
           {isRegister && (
             <div className="hz-field">
               <label>租户名</label>
-              <input value={tenantName} onChange={(e) => setTenantName(e.target.value)} placeholder="例：凤凰科技" />
+              <input value={tenantName} onChange={(e) => setTenantName(e.target.value)} placeholder="输入组织名称" />
             </div>
           )}
           <div className="hz-field">
@@ -274,7 +274,7 @@ function Header({ project, view, onBackToProjects, theme, onToggleTheme, me, onA
     <header className="hdr">
       <div className="hdr-brand">
         <div className="hdr-logo">H</div>
-        <div className="hdr-title">HERMES<span className="v">v0.6.5-monitor</span></div>
+        <div className="hdr-title">HERMES<span className="v">v0.7.0</span></div>
       </div>
       <nav className="pagenav">
         <a className="pn" href="/">Live Pipeline</a>
@@ -1019,7 +1019,90 @@ function CmUsageCards({ usage }) {
   );
 }
 
-function ConsoleMonitor({ monitor, monitorError, monitorLoaded }) {
+
+// Subscribed only by Agents and Console. The library already owns its own poll.
+function useDshBilling(enabled, identity) {
+  const [frame, setFrame] = React.useState(null);
+  React.useEffect(() => {
+    setFrame(null);
+    if (!enabled) return;
+    let active = true, pending = null;
+    async function tick() {
+      if (!active || pending) return;
+      pending = new AbortController();
+      const deadline = setTimeout(() => pending.abort(), 8500);
+      try {
+        const r = await hzFetch('/api/skills/stats', {cache:'no-store', signal:pending.signal});
+        if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'auth' : 'http');
+        const stats = await r.json();
+        if (!stats.dsh_summary || !stats.totals) throw new Error('stats');
+        if (active) setFrame({stats, identity});
+      } catch (e) {
+        if (active) setFrame({identity, message:e.message === 'auth' ?
+          '请登录有查看权限的账号' : '暂时无法读取，正在重试'});
+      } finally {
+        clearTimeout(deadline);
+        pending = null;
+      }
+    }
+    tick();
+    const interval = setInterval(tick, 3500);
+    return () => { active = false; clearInterval(interval); if (pending) pending.abort(); };
+  }, [enabled, identity]);
+  return enabled && frame?.identity === identity ? frame : null;
+}
+
+function dshBillingRow(stats, code) {
+  if (stats?.dsh_counts_status !== "snapshot") return null;
+  const [key, item] = Object.entries(stats?.totals || {}).find(([slug, v]) =>
+    /^de0[1-5]-/.test(slug) && v.bound_agent?.code === code) || [];
+  return item && { ...item, source: stats?.dsh_sources?.by_skill?.[key] };
+}
+function dshSourceText(s) {
+  return s ? ('演示预置 ' + s.seed + ' · 实测 ' + s.live + (s.other ? ' · 其他 ' + s.other : ''))
+           : '含演示预置，来源明细暂不可用';
+}
+function DshBillingStrip({frame, compact = false}) {
+  const stats = frame?.stats, summary = stats?.dsh_counts_status === "snapshot" ? stats.dsh_summary : null;
+  const sources = stats?.dsh_sources;
+  const total = Object.entries(stats?.totals || {}).reduce((n, [s, v]) =>
+    /^de0[1-5]-/.test(s) ? n + (v.events || 0) : n, 0);
+  if (stats && !Object.keys(stats.totals || {}).some(s => /^de0[1-5]-/.test(s))) return null;
+  const rowStyle = {display:'flex', gap:'8px 16px', alignItems:'baseline', flexWrap:'wrap'};
+  return (
+    <section aria-label="数字员工调用统计" style={{flex:'none', padding:'12px 16px',
+      background:'var(--panel)', border:'1px solid var(--line)', borderRadius:10,
+      fontSize:12, color:'var(--ink-2)', fontVariantNumeric:'tabular-nums'}}>
+      <div style={rowStyle}>
+        <b style={{fontSize:14, color:'var(--ink)'}}>账单数字员工</b>
+        {summary ? <>
+          <strong>今日 {summary.today_total} 次</strong>
+          <span>{dshSourceText(stats.dsh_sources?.today)}</span>
+          <span title={dshSourceText(sources?.week)}>本周 {summary.week_total} 次（{sources?.week ? '实测 ' + sources.week.live : '含预置'}）</span>
+          <span title={dshSourceText(sources?.window)}>近 {stats.days} 天 {total} 次（{sources?.window ? '实测 ' + sources.window.live : '含预置'}）</span>
+          <span style={{marginLeft:'auto',color:'var(--ink-3)'}}>每 3.5 秒刷新</span>
+        </> : <span>{frame?.message || (stats?.dsh_counts_status === 'unavailable' ? '五岗统计待同步 · 当前调用数未知' : '正在读取五岗数据…')}</span>}
+      </div>
+      {summary && !compact && <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(148px,1fr))',
+        gap:8,marginTop:10}}>
+        {['租赁报价','起租合规','变更稽核','套表调平','经营分析'].map((title,i) => {
+          const code = 'DE-0' + (i+1), row = dshBillingRow(stats,code);
+          return <div key={code} data-dsh-code={code} title={row?.bound_agent?.name || title}
+            style={{padding:'8px 10px',background:'var(--bg)',borderRadius:7}}>
+            <b style={{color:'var(--blue)'}}>{code}</b>　{title}
+            <div style={{margin:'4px 0 2px',color:'var(--ink)'}}>
+              {row ? <>今日 <b>{row.today_calls}</b>　周 <b>{row.week_calls}</b>　{stats.days} 天 <b>{row.events}</b></> : '数据暂缺'}
+            </div>
+            {row && <span style={{color:'var(--ink-3)',fontSize:11}}>今日 · {dshSourceText(row.source)}</span>}
+          </div>;
+        })}
+      </div>}
+    </section>
+  );
+}
+Object.assign(window, {DshBillingStrip, dshBillingRow, dshSourceText, useDshBilling});
+
+function ConsoleMonitor({ billing, monitor, monitorError, monitorLoaded }) {
   const [openArtifact, setOpenArtifact] = useState(null);
 
   // 产物查看器的 ESC 由调用方处理（HzArtifactModal 自身不监听 document，
@@ -1048,6 +1131,7 @@ function ConsoleMonitor({ monitor, monitorError, monitorLoaded }) {
 
   return (
     <div className="console-monitor">
+      <div style={{margin:'10px 14px', maxHeight:'42%',overflow:'auto',flex:'none'}}><DshBillingStrip frame={billing}/></div>
       {monitorError && (
         <div className="av-fetch-warn cm-fetch-warn">加载监控数据失败：{monitorError}（3 秒后自动重试）</div>
       )}
@@ -1112,3 +1196,5 @@ Object.assign(window, {
   hzFetch, hzGetToken, hzSetToken, hzOn401, hzCan, HZ_ROLE_PERMS,
   TenantChip,
 });
+
+// dsh-metrics-v1

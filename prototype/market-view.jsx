@@ -221,6 +221,52 @@ function MkVersionFileModal({ viewer, onClose }) {
 }
 
 // ─── main view ──────────────────────────────────────────────────────────────
+
+function DshLocalPreview({me, authVersion, marketAgents, listings}) {
+  const [state, setState] = useStateMK(null);
+  const tenant = me?.tenant?.id;
+  const identity = String(authVersion) + '/' + String(tenant);
+  useEffectMK(() => {
+    if (tenant == null) return;
+    const request = new AbortController();
+    let active = true;
+    hzFetch('/api/agents', {cache:'no-store', signal: request.signal})
+      .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+      .then(({agents}) => {
+        if (!active || !Array.isArray(agents)) return;
+        const visible = agents.filter(a => a.owner_tenant_id === tenant && a.origin === 'user'
+          && a.runtime === 'deepseek-harness' && /^DE-0[1-5]$/.test(a.code) && a.entitled !== false)
+          .sort((a,b) => a.code.localeCompare(b.code));
+        setState({identity, visible});
+      }).catch(() => { if (active) setState({identity, error:true}); });
+    return () => { active = false; request.abort(); };
+  }, [identity,tenant]);
+  if (state?.identity !== identity || tenant == null) return null;
+  if (state.error) return <div className="av-fetch-warn">无法读取本地数字员工，请检查当前账号的查看权限。</div>;
+  const rows = state.visible.filter(a =>
+    !marketAgents.some(m => m.id === a.id && m.published_version) && !listings.some(l => l.code === a.code));
+  if (rows.length === 0) return null;
+  return (
+    <section className="mk-section" aria-label="账单数字员工本地预览">
+      <div className="mk-section-head" style={{flexWrap:'wrap'}}>
+        <h3>账单数字员工 · 本地预览（{rows.length} 岗）</h3>
+        <span style={{fontSize:12,color:'var(--ink-3)'}}>当前租户可见 · 未发布 · 未上架</span>
+        <span className="mk-section-rule" />
+        <a style={{color:'var(--blue)',fontSize:13}} href="?view=agents">查看 Agents</a>
+        <a style={{color:'var(--blue)',fontSize:13}} href="?view=library&amp;kind=dsh">查看五岗技能</a>
+      </div>
+      <div style={{display:'grid',gap:12,gridTemplateColumns:'repeat(auto-fit,minmax(158px,1fr))'}}>
+        {rows.map(a => <article key={a.id} data-dsh-preview={a.code}
+          style={{padding:14,borderRadius:10,border:'1px solid var(--line)',background:'var(--panel)'}}>
+          <b style={{fontSize:12,color:'var(--blue)'}}>{a.code}</b>
+          <div style={{fontSize:14,lineHeight:1.5,color:'var(--ink)',margin:'7px 0'}}>{a.name}</div>
+          <span style={{fontSize:11,color:'var(--ink-3)'}}>DeepSeek Harness</span>
+        </article>)}
+      </div>
+    </section>
+  );
+}
+
 function MarketView({ me, authVersion, onNavigate }) {
   const [market, setMarket] = useStateMK(null);
   const [marketError, setMarketError] = useStateMK(null);
@@ -363,6 +409,8 @@ function MarketView({ me, authVersion, onNavigate }) {
       </div>
 
       <div className="mk-body">
+        {loaded && !marketError && !listingsError &&
+          <DshLocalPreview me={me} authVersion={authVersion} marketAgents={agents} listings={listings}/>}
         <section className="mk-section">
           <div className="mk-section-head"><h3>AGENT 市场</h3><span className="mk-section-rule" /></div>
           {marketError && <div className="av-fetch-warn">加载市场数据失败：{marketError}（后端可能未就绪，可点击"刷新"重试）</div>}
@@ -479,3 +527,5 @@ function MarketView({ me, authVersion, onNavigate }) {
 }
 
 Object.assign(window, { MarketView });
+
+// dsh-metrics-v1

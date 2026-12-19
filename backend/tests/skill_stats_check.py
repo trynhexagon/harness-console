@@ -103,9 +103,9 @@ def main() -> int:
         check("skills 数组 17 条（5 system + 12 demo）", len(stats0["skills"]) == 17, f"got {len(stats0['skills'])}")
         check("空库 series 为空 dict（无事件的 skill 不出现）", stats0["series"] == {}, str(stats0["series"])[:120])
         check("daily_total 长度 = days", len(stats0["daily_total"]) == 84, str(len(stats0["daily_total"])))
-        check("totals 覆盖全部 17 slug 且四键齐全",
+        check("totals 覆盖全部 17 slug，保留四个基础字段并允许扩展",
               len(stats0["totals"]) == 17 and all(
-                  set(v) == {"events", "artifacts", "versions", "evolutions"} for v in stats0["totals"].values()),
+                  {"events", "artifacts", "versions", "evolutions"}.issubset(v) for v in stats0["totals"].values()),
               str(list(stats0["totals"].items())[:2]))
         check("mapping_note 写明估算口径", "映射估算" in stats0["mapping_note"], stats0["mapping_note"][:80])
         seeded_events = [e for e in stats0["events"] if e["kind"] == "seeded"]
