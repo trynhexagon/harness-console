@@ -87,7 +87,7 @@ async def health(ctx: Ctx = Depends(auth.get_ctx)):
     return {
         "ok": True,
         "provider": PROVIDER,
-        "version": "0.7.1",
+        "version": "0.7.2",
         "protocol": "chat-completions",
         "auth_required": os.getenv("HERMES_REQUIRE_AUTH", "0") == "1",
         "model": MODEL,
@@ -103,8 +103,7 @@ async def health(ctx: Ctx = Depends(auth.get_ctx)):
 
 @app.get("/api/workers/runs")
 async def worker_runs(ctx: Ctx = Depends(auth.get_ctx)):
-    return {"configured": worker_service.configured() and ctx.tenant_id == db.DEFAULT_TENANT_ID,
-            "runs": [worker_service.public(r) for r in worker_service.rows(ctx)]}
+    return worker_service.list_runs(ctx)
 
 
 @app.post("/api/workers/{code}/run", status_code=202)

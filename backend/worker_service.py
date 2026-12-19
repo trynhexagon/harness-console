@@ -1,5 +1,6 @@
 """Real model → allowlisted local worker → grounded report → persisted receipt.
-No fake path. Per-request idempotency; uncertain executions are never replayed automatically.
+Only the read endpoint offers examples. Dispatch requires a real model and bridge.
+Per-request idempotency; uncertain executions are never replayed automatically.
 """
 import asyncio, json, os, sqlite3, uuid
 from pathlib import Path
@@ -38,6 +39,18 @@ def public(row):
 
 def configured():
     return bool(os.getenv('WORKER_BRIDGE_URL') and os.getenv('WORKER_BRIDGE_TOKEN'))
+
+
+def list_runs(ctx):
+    default_org = ctx.tenant_id == db.DEFAULT_TENANT_ID
+    fake = os.getenv('HERMES_FAKE_LLM') == '1'
+    bridge = configured()
+    if default_org and fake and os.getenv('HERMES_DEMO_FIVE') == '1' and not bridge:
+        # Never mix examples with saved jobs or resolve demo IDs against real artifacts.
+        from .demo_five import example_runs
+        return {'configured': False, 'demo': True, 'runs': example_runs()}
+    return {'configured': default_org and bridge and not fake,
+            'runs': [public(r) for r in rows(ctx)]}
 
 
 def update(wid,status,detail=None,error=None):

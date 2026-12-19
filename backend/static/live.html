@@ -12,7 +12,7 @@
     } catch (e) {}
   })();
 </script>
-<title>Hermes Console — Live Pipeline (DeepSeek v4 pro)</title>
+<title>Hermes Console — Live Pipeline</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111'/%3E%3Ctext x='16' y='23' font-size='19' font-family='monospace' font-weight='bold' fill='%23fff' text-anchor='middle'%3EH%3C/text%3E%3C/svg%3E" />
 <style>
   :root {
@@ -246,10 +246,9 @@
   <button id="themeToggle" class="theme-toggle" title="切换深色/浅色" aria-label="切换深色/浅色">🌙</button>
 </header>
 <main>
-  <h1>把一句话产品想法，跑成一条真实产研流水线</h1>
-  <p class="lede">这不是 mock —— 下面每一步都是对 <b>DeepSeek v4 pro</b> 的真实调用，
-    <b>需求分析 → PRD → 原型 → 宣传方案</b> 逐级把上一步的产出喂给下一步，边生成边流式返回。
-    完整的控制台原型在 <a href="/console/">/console/</a>。</p>
+  <h1>从产品想法到宣传方案</h1>
+  <p class="lede">输入产品想法，依次生成<b>需求分析、PRD、原型和宣传方案</b>。每一步都沿用上一步的结果。
+    在 <a href="/console/?view=agents&amp;team=five">Agent 团队</a> 查看五岗记录和报告。</p>
 
   <div class="hz-top-grid">
     <div class="hz-main-col">
@@ -260,7 +259,7 @@
       <div class="hint">Ctrl/⌘ + Enter 运行 · 每步展开可看模型「思考中」</div>
     </div>
     <div class="hz-agent-card">
-      <span class="hz-agent-badge">本次迭代新增</span>
+      <span class="hz-agent-badge">Agent 团队</span>
       <div class="hz-agent-title">◈ 新建 Agent</div>
       <p class="hz-agent-desc">一句话描述「目的」与「目标」，系统自动分解并生成 Agent.md 与 Memory.md。</p>
       <textarea id="agentGoal" rows="3" placeholder="例：每周自动整理团队周报…"></textarea>
@@ -285,7 +284,7 @@
     <div id="runsList" class="runs-list"><div class="runs-empty">加载中…</div></div>
   </details>
 </main>
-<footer>Hermes Console · vertical slice · FastAPI + DeepSeek v4 pro (SSE streaming) · 本地 Docker 部署</footer>
+<footer>凤凰科技 · Hermes Console v0.7.2 · Live Pipeline</footer>
 
 <div id="runModalOverlay" class="run-modal-overlay" style="display:none">
   <div class="run-modal">
@@ -341,9 +340,9 @@
 </div>
 
 <!-- 缓存根治：?v= 与 /console/ header 版本徽章同源（components.jsx 的
-     v0.7.0）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
+     v0.7.2）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
      但浏览器 memory cache 不回源，query 参数是零依赖的可靠失效手段。 -->
-<script src="vendor/mermaid.min.js?v=0.6.5"></script>
+<script src="vendor/mermaid.min.js?v=0.7.2"></script>
 <script>
 // 四段主管线（Doc E, FR-E1）：促销/宣传段作为第 4 段追加——buildCards() 与
 // handle() 都按 stage key 通用驱动（无硬编码 3），新增一段仅需在此数组补一项。
@@ -476,8 +475,16 @@ function buildCards() {
 
 async function health() {
   try {
-    const r = await hzFetch("/api/health"); const j = await r.json();
-    el("dot").className = "dot ok"; el("status").textContent = j.model + " · 就绪";
+    const r = await hzFetch("/api/health");
+    if (r.status === 401) {
+      el("status").textContent = "请在控制台登录";
+      return;
+    }
+    if (!r.ok) throw new Error("health");
+    const j = await r.json();
+    el("dot").className = j.fake_mode || j.tenant_key_configured ? "dot ok" : "dot err";
+    el("status").textContent = j.fake_mode ? "合成演示 · 未调用模型" :
+      j.model + (j.tenant_key_configured ? " · 已配置" : " · 未配置密钥");
     // 联合追加修复：快捷卡脚注的模型名改为 /api/health 真实值（planner_model/
     // executor_model），不再写死 fable5/sonnet5；字段缺失时退回角色词。
     const hint = el("agentHint");

@@ -3,10 +3,12 @@ No external model calls; HTTP uses httpx.MockTransport. Isolated data directory.
 Run: python -m unittest backend.tests.console_v07_check -v
 """
 import asyncio
+import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
+import uuid
 from unittest.mock import patch
 
 os.environ['HERMES_DATA_DIR'] = tempfile.mkdtemp(prefix='console-v07-')
@@ -53,6 +55,52 @@ class ModelCompatibility(unittest.TestCase):
 
 
 class ConsoleIntegration(unittest.TestCase):
+    def test_worker_examples_are_read_only_and_scoped(self):
+        env = {'HERMES_DEMO_FIVE': '1', 'HERMES_FAKE_LLM': '1',
+               'WORKER_BRIDGE_URL': '', 'WORKER_BRIDGE_TOKEN': ''}
+        with patch.dict(os.environ, env), TestClient(app) as c, \
+                patch('backend.worker_service.execute') as dispatch:
+            conn = db.get_conn()
+            tables = ('console_worker_run', 'pipeline_run', 'artifact', 'usage_log')
+
+            def snapshot():
+                return ([conn.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
+                         for table in tables], Path(db.DATA_DIR, 'dsh-five-counts.json').read_bytes())
+
+            before = snapshot()
+            frame = c.get('/api/workers/runs').json()
+            self.assertTrue(frame['demo'])
+            self.assertFalse(frame['configured'])
+            self.assertEqual(frame, c.get('/api/workers/runs').json())
+            self.assertEqual([r['code'] for r in frame['runs']],
+                             ['DE-05', 'DE-04', 'DE-03', 'DE-02', 'DE-01'])
+            for run in frame['runs']:
+                self.assertTrue(run['demo'])
+                detail = run['detail']
+                self.assertEqual(detail['artifact_ids'], [])
+                report, kernel, receipt = detail['demo_documents']
+                self.assertIn('合成示例', report['content'])
+                self.assertIn('合成示例', kernel['content'])
+                doc = json.loads(receipt['content'])
+                self.assertTrue(doc['demo'])
+                self.assertEqual(doc['tool']['code'], run['code'])
+                self.assertEqual(len(doc['tool']['outputs']), detail['output_count'])
+                self.assertEqual(doc['model_calls'], detail['model_calls'])
+            endpoint = '/api/workers/DE-01/run'
+            request = {'request_id': str(uuid.uuid4())}
+            self.assertEqual(c.post(endpoint, json=request).status_code, 503)
+            other = auth.make_user_token(tenant_id=999, user_id=999, role='Admin', slug='other')
+            self.assertEqual(c.get('/api/workers/runs', headers={'Authorization': 'Bearer '+other})
+                             .json()['runs'], [])
+            for override in [{'HERMES_DEMO_FIVE': '0'}, {'HERMES_FAKE_LLM': '0'},
+                             {'WORKER_BRIDGE_URL': 'http://bridge.test', 'WORKER_BRIDGE_TOKEN': 'test'}]:
+                with patch.dict(os.environ, override):
+                    self.assertEqual(c.get('/api/workers/runs').json()['runs'], [])
+                    if 'WORKER_BRIDGE_URL' in override:
+                        self.assertEqual(c.post(endpoint, json=request).status_code, 409)
+            dispatch.assert_not_called()
+            self.assertEqual(snapshot(), before)
+
     def test_seed_org_and_unavailable_snapshot(self):
         with TestClient(app) as c:
             self.assertEqual(c.get('/api/auth/me').json()['tenant']['name'],'凤凰科技')

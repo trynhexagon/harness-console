@@ -1,12 +1,157 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="zh-CN">
 <head>
-<meta charset="UTF-8" />
-<meta http-equiv="refresh" content="0; url=./prototype/" />
-<link rel="canonical" href="./prototype/" />
-<title>Hermes Console</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hermes Console · 凤凰科技多 Agent 工作台</title>
+  <meta name="description" content="查看五岗数字员工的调用记录、模型报告、核算报告与执行回执。Hermes Console 支持 DeepSeek、Kimi 和兼容 Chat Completions 的模型网关。">
+  <style>
+    :root {
+      --ink: #211e1a;
+      --muted: #625a50;
+      --line: #ddd6c9;
+      --accent: #944711;
+      --paper: #faf8f3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    header, main, footer { width: min(1320px, 90%); margin-inline: auto; }
+    header, nav, .brand, .button, .title, footer { display: flex; align-items: center; }
+    header, footer { justify-content: space-between; gap: 16px; }
+    header { padding-block: 18px; border-bottom: 1px solid var(--line); }
+    .brand { gap: 10px; font-weight: 650; letter-spacing: .05em; }
+    .mark {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      font: bold 17px monospace;
+      background: var(--ink);
+      color: var(--paper);
+    }
+    nav { gap: 24px; font-size: 14px; }
+    a { color: inherit; text-decoration: none; }
+    a:hover { color: var(--accent); }
+    .button {
+      gap: 10px;
+      padding: 8px 16px;
+      background: var(--ink);
+      color: white;
+      border-radius: 7px;
+      font-size: 14px;
+      font-weight: 550;
+      white-space: nowrap;
+    }
+    .button:hover { background: var(--accent); color: white; }
+    .title { flex-wrap: wrap; gap: 10px 18px; margin-top: clamp(30px, 4vw, 58px); }
+    h1 { margin: 0; font-size: clamp(32px, 5.5vw, 74px); line-height: 1.1; letter-spacing: -.055em; }
+    .version {
+      padding: 5px 9px;
+      background: #f4e8d9;
+      color: var(--accent);
+      border-radius: 5px;
+      font: 600 13px/1.25 ui-monospace, monospace;
+    }
+    p { margin: 0; color: var(--muted); }
+    .lead { margin: 14px 0 32px; font-size: clamp(16px, 1.4vw, 20px); text-wrap: pretty; }
+    .gallery { display: flex; flex-wrap: wrap; align-items: center; column-gap: 28px; position: relative; }
+    .gallery input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    label {
+      color: var(--muted);
+      padding-block: 10px;
+      border-bottom: 3px solid transparent;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    label:hover, input:checked + label { color: var(--accent); }
+    input:checked + label { border-color: currentColor; }
+    a:focus-visible, input:focus-visible + label { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .hint { margin-left: auto; font-size: 13px; }
+    figure { display: none; width: 100%; margin: 14px 0 0; }
+    #agents:checked ~ .agents, #monitor:checked ~ .monitor, #report:checked ~ .report { display: block; }
+    figure a {
+      display: block;
+      overflow: hidden;
+      border: 1px solid #cdc4b4;
+      border-radius: 12px;
+      box-shadow: 0 12px 32px #4225000e, 0 2px 5px #42250008;
+      cursor: zoom-in;
+    }
+    figure a:hover { border-color: var(--accent); }
+    img { display: block; width: 100%; height: auto; }
+    figcaption { margin-top: 16px; color: var(--muted); font-size: 14px; }
+    footer { margin-top: 36px; padding: 32px 0 54px; border-top: 1px solid var(--line); }
+    h2 { margin: 0 0 8px; font-size: 21px; }
+    footer p { font-size: 15px; }
+    @media (max-width: 720px) {
+      header { padding-block: 14px; }
+      nav { gap: 14px; }
+      .brand { gap: 7px; font-size: 14px; }
+      .button { gap: 6px; padding: 7px 11px; }
+      .title { column-gap: 10px; }
+      .version { padding: 4px 6px; font-size: 11px; }
+      .lead { margin-bottom: 20px; }
+      .gallery { column-gap: 20px; }
+      label { font-size: 14px; }
+      .hint { width: 100%; margin-top: 12px; }
+      figure { margin-top: 8px; }
+      figure a { border-radius: 6px; }
+      footer { align-items: flex-start; flex-direction: column; margin-top: 24px; padding-block: 24px 36px; }
+    }
+  </style>
 </head>
 <body>
-<p>Redirecting to <a href="./prototype/">Hermes Console →</a></p>
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true">H</span>凤凰科技</div>
+    <nav aria-label="项目链接">
+      <a href="https://github.com/trynhexagon/hermes-console#部署与模型配置">部署指南</a>
+      <a class="button" href="https://github.com/trynhexagon/hermes-console">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main>
+    <div class="title"><h1>Hermes Console</h1><span class="version">v0.7.2</span></div>
+    <p class="lead">在同一个工作台管理五岗数字员工，逐次查看模型调用记录、核算结果和执行回执。</p>
+    <section class="gallery" aria-label="系统截图">
+      <input id="agents" type="radio" name="view" checked>
+      <label for="agents">五岗 Agent</label>
+      <input id="monitor" type="radio" name="view">
+      <label for="monitor">运行监控</label>
+      <input id="report" type="radio" name="view">
+      <label for="report">核算报告</label>
+      <p class="hint">截图使用合成数据 · 点击查看原图</p>
+      <figure class="agents">
+        <a href="screenshots/agents.png" target="_blank" rel="noopener">
+          <img src="screenshots/agents.png" alt="五岗 Agent 团队和各岗位的运行记录">
+        </a>
+        <figcaption>按岗位查看租赁报价、起租合规、变更稽核、套表调平和经营分析的执行情况。</figcaption>
+      </figure>
+      <figure class="monitor">
+        <a href="screenshots/console.png" target="_blank" rel="noopener">
+          <img src="screenshots/console.png" alt="运行监控中的五岗调用记录与统计">
+        </a>
+        <figcaption>核对每次运行使用的模型、响应次数和产物数量。演示预置与实测调用分开统计。</figcaption>
+      </figure>
+      <figure class="report">
+        <a href="screenshots/worker-report.png" target="_blank" rel="noopener">
+          <img src="screenshots/worker-report.png" alt="工作台内预览的五岗核算报告示例">
+        </a>
+        <figcaption>打开同一次运行的模型报告、核算报告和执行回执，逐项复核程序输出。</figcaption>
+      </figure>
+    </section>
+  </main>
+  <footer>
+    <div>
+      <h2>部署自己的工作台</h2>
+      <p>支持 DeepSeek、Kimi 和兼容 Chat Completions 的模型网关。</p>
+      <p>真实派工需要另行配置模型凭据、本机核算引擎和输入文件。</p>
+    </div>
+    <a class="button" href="https://github.com/trynhexagon/hermes-console#部署与模型配置">部署与模型配置 <span aria-hidden="true">→</span></a>
+  </footer>
 </body>
 </html>

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.2
+
+- View each role’s most recent run or browse the latest 30 records in Agents and Console.
+- Preview model and calculation reports, compare usage by stage and download the original receipt without dispatching another job.
+- Add a read-only five-role demo with 15 synthetic documents and isolation tests.
+- Show the configured model or demo mode on Live Pipeline.
+- Refresh the bilingual project overview, nine screenshots and the static GitHub Pages gallery.
+
 ## 0.7.1
 
 - Add authenticated, allowlisted local worker execution with actual model planning/report responses and source-separated live counts.

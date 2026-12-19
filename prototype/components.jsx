@@ -274,7 +274,7 @@ function Header({ project, view, onBackToProjects, theme, onToggleTheme, me, onA
     <header className="hdr">
       <div className="hdr-brand">
         <div className="hdr-logo">H</div>
-        <div className="hdr-title">HERMES<span className="v">v0.7.1</span></div>
+        <div className="hdr-title">HERMES<span className="v">v0.7.2</span></div>
       </div>
       <nav className="pagenav">
         <a className="pn" href="/">Live Pipeline</a>
@@ -800,7 +800,7 @@ function cmArtifactTypeClass(t) {
 }
 const CM_AUDIT_ACTION_LABEL = {
   create: '创建', delete: '删除', update: '更新',
-  agent_create: '创建 Agent', agent_delete: '删除 Agent',
+  worker_real_call: '五岗调用', agent_create: '创建 Agent', agent_delete: '删除 Agent',
   version_create: '创建新版本', publish: '发布版本',
   skill_create: '创建 Skill', skill_evolve: 'Skill 触发进化',
   skill_publish: 'Skill 发布新版本', skill_discard: 'Skill 放弃候选',
@@ -980,6 +980,8 @@ function HzArtifactModal({ artifact, onClose }) {
           {view.mode === 'text' && (
             view.loading ? <div className="proj-modal-empty">加载中…</div>
             : view.error ? <div className="proj-modal-empty error">加载失败：{view.error}</div>
+            : /_worker-(report|kernel)\.md$/.test(artifact.filename || '') ? <WorkerMarkdown text={view.text} />
+            : /_worker-receipt\.json$/.test(artifact.filename || '') ? <pre className="wr-json">{view.text}</pre>
             : <MdLite text={view.text} />
           )}
           {view.mode === null && view.loading && <div className="proj-modal-empty">加载中…</div>}
@@ -993,7 +995,7 @@ function CmAuditRow({ entry }) {
   return (
     <div className="cm-audit-row">
       <span className="cm-audit-action">{cmAuditActionLabel(entry.action)}</span>
-      <span className="cm-audit-summary" title={entry.summary || ''}>{entry.summary || ''}</span>
+      <span className="cm-audit-summary" title={entry.summary || ''}>{(entry.summary || '').replace(/^worker_real_call: /, '')}</span>
       <span className="cm-audit-time">{cmRelativeTime(entry.created_at)}</span>
     </div>
   );
@@ -1102,7 +1104,7 @@ function DshBillingStrip({frame, compact = false}) {
 }
 Object.assign(window, {DshBillingStrip, dshBillingRow, dshSourceText, useDshBilling});
 
-function ConsoleMonitor({ billing, monitor, monitorError, monitorLoaded }) {
+function ConsoleMonitor({ me, billing, monitor, monitorError, monitorLoaded }) {
   const [openArtifact, setOpenArtifact] = useState(null);
 
   // 产物查看器的 ESC 由调用方处理（HzArtifactModal 自身不监听 document，
@@ -1131,8 +1133,8 @@ function ConsoleMonitor({ billing, monitor, monitorError, monitorLoaded }) {
 
   return (
     <div className="console-monitor">
-      <div style={{margin:"10px 14px",flex:"none",maxHeight:"40%",overflow:"auto"}}><WorkerExecutionPanel readonly /></div>
-      <div style={{margin:'10px 14px', maxHeight:'42%',overflow:'auto',flex:'none'}}><DshBillingStrip frame={billing}/></div>
+      <WorkerExecutionPanel me={me} readonly />
+      <div className="cm-billing"><DshBillingStrip frame={billing}/></div>
       {monitorError && (
         <div className="av-fetch-warn cm-fetch-warn">加载监控数据失败：{monitorError}（3 秒后自动重试）</div>
       )}

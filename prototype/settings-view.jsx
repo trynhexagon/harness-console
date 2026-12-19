@@ -86,7 +86,7 @@ function ModelsSection() {
     <h3 className="set-h3">兼容模型网关</h3>
     <p className="set-h3-sub">通过 LLM_PROVIDER、LLM_BASE_URL、LLM_MODEL、LLM_API_KEY 接入兼容 Chat Completions 的网关；规划与执行可用 MODEL_PLANNER / MODEL_EXECUTOR 分别覆盖。当前单网关配置，工具调用与多模态需另行适配。</p>
     <h3 className="set-h3">外部数字员工</h3>
-    <p className="set-h3-sub">DeepSeek Harness 的模型与权限由其运行时管理；Console 展示已登记的五岗定义和同步统计。</p>
+    <p className="set-h3-sub">五岗执行由 Console 调用模型规划和复核，本机核算引擎单独接入。运行记录可查看各岗实际使用的模型。</p>
   </>;
 }
 

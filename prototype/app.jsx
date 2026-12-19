@@ -235,6 +235,8 @@ function App() {
           name: view === 'console' ? '运行监控'
             : view === 'agents' ? 'Agents'
             : view === 'market' ? 'Market'
+            : view === 'library' ? 'Skill Library'
+            : view === 'settings' ? 'Settings'
             : '所有项目',
         }}
         view={view}
@@ -248,14 +250,14 @@ function App() {
       <div className="app-body">
         <NavRail view={view} setView={setView} agentsCount={agentsList.length} />
         {view === 'console' && (
-          <ConsoleMonitor billing={billing}
+          <ConsoleMonitor key={authVersion} me={me} billing={billing}
             monitor={monitor}
             monitorError={monitorError}
             monitorLoaded={monitorLoaded}
           />
         )}
         {view === 'agents' && (
-          <AgentsView billing={billing}
+          <AgentsView authVersion={authVersion} billing={billing}
             agents={agentsList}
             agentsMeta={agentsMeta}
             agentsLoaded={agentsLoaded}
