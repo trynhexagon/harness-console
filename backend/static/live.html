@@ -3,39 +3,70 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<script>
+  // Anti-flash: set data-theme before first paint (localStorage → prefers-color-scheme → light).
+  (function () {
+    try {
+      var t = localStorage.getItem('hermes_theme') || (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', t);
+    } catch (e) {}
+  })();
+</script>
 <title>Hermes Console — Live Pipeline (DeepSeek v4 pro)</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111'/%3E%3Ctext x='16' y='23' font-size='19' font-family='monospace' font-weight='bold' fill='%23fff' text-anchor='middle'%3EH%3C/text%3E%3C/svg%3E" />
 <style>
-  :root { --ink:#1a1a1a; --sub:#555; --line:#e2e2e2; --card:#f7f7f7; --green:#1f5c3d; --bg:#fbfbfa; }
+  :root {
+    --ink:#1a1a1a; --sub:#555; --think:#999; --line:#e2e2e2; --card:#f7f7f7; --bg:#fbfbfa; --panel:#fff;
+    --green:#1f5c3d; --green-fill:#1f5c3d; --green-tint:#f2f8f5; --red:#c0392b;
+    --invert-bg:#111; --invert-ink:#fff;
+  }
+  [data-theme="dark"] {
+    --ink:#eef0ee; --sub:#97a0a6; --think:#999; --line:#2e343a; --card:#1a1e22; --bg:#14171a; --panel:#21262b;
+    --green:#34c88f; --green-fill:#1a8256; --green-tint:#152a22; --red:#ff6b5b;
+    --invert-bg:#eef0ee; --invert-ink:#14171a;
+  }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--ink);
-         font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+         font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+         transition:background .15s, color .15s; }
   header { display:flex; align-items:center; gap:12px; padding:16px 28px; border-bottom:1px solid var(--line); }
-  .logo { width:26px; height:26px; border-radius:6px; background:#111; color:#fff; font-weight:700;
+  .logo { width:26px; height:26px; border-radius:6px; background:var(--invert-bg); color:var(--invert-ink); font-weight:700;
           font-family:monospace; display:grid; place-items:center; }
   .brand { font-weight:700; letter-spacing:.5px; } .brand small { color:var(--sub); font-weight:400; }
   .badge { margin-left:auto; font-size:12px; color:var(--sub); border:1px solid var(--line);
-           border-radius:20px; padding:4px 12px; background:#fff; }
+           border-radius:20px; padding:4px 12px; background:var(--panel); }
   .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:#bbb; margin-right:6px; }
-  .dot.ok { background:var(--green); } .dot.err { background:#c0392b; }
+  .dot.ok { background:var(--green); } .dot.err { background:var(--red); }
+  .theme-toggle { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:20px;
+                  width:32px; height:32px; padding:0; font-size:14px; display:inline-flex; align-items:center;
+                  justify-content:center; cursor:pointer; }
+  .theme-toggle:hover { border-color:var(--green); }
+
+  /* ── T2: minimal login-state indicator next to the theme toggle. Only
+     shown when authenticated (tenant name); logged-out users just use the
+     existing "控制台" nav pill to go log in — no extra entry added here. ── */
+  .auth-state { display:none; align-items:center; font-size:11.5px; color:var(--sub); cursor:pointer;
+                padding:4px 10px; border:1px solid var(--line); border-radius:20px; background:var(--panel);
+                white-space:nowrap; }
+  .auth-state:hover { border-color:var(--green); color:var(--ink); }
   main { max-width:900px; margin:0 auto; padding:32px 28px 80px; }
   h1 { font-size:26px; margin:0 0 6px; } .lede { color:var(--sub); margin:0 0 24px; line-height:1.6; }
   .row { display:flex; gap:10px; }
   textarea { flex:1; border:1px solid var(--line); border-radius:10px; padding:12px 14px; font:inherit;
-             resize:vertical; min-height:52px; background:#fff; }
-  button { background:#111; color:#fff; border:0; border-radius:10px; padding:0 22px; font:inherit;
+             resize:vertical; min-height:52px; background:var(--panel); color:var(--ink); }
+  button { background:var(--invert-bg); color:var(--invert-ink); border:0; border-radius:10px; padding:0 22px; font:inherit;
            font-weight:600; cursor:pointer; white-space:nowrap; }
   button:disabled { opacity:.5; cursor:default; }
   .hint { color:var(--sub); font-size:13px; margin:10px 2px 0; }
   .stage { border:1px solid var(--line); border-radius:12px; background:var(--card); margin-top:20px; overflow:hidden;
            opacity:.5; transition:opacity .2s; }
   .stage.active, .stage.done { opacity:1; }
-  .stage h2 { font-size:15px; margin:0; padding:12px 16px; border-bottom:1px solid var(--line); background:#fff;
+  .stage h2 { font-size:15px; margin:0; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--panel);
               display:flex; align-items:center; gap:8px; }
   .tag { font-size:11px; color:var(--sub); border:1px solid var(--line); border-radius:5px; padding:1px 7px; }
   .stage.active .tag { color:var(--green); border-color:var(--green); }
-  .stage.done .tag { color:#fff; background:var(--green); border-color:var(--green); }
-  .think { color:#999; font-size:12.5px; line-height:1.6; padding:8px 16px; border-bottom:1px dashed var(--line);
+  .stage.done .tag { color:#fff; background:var(--green-fill); border-color:var(--green-fill); }
+  .think { color:var(--think); font-size:12.5px; line-height:1.6; padding:8px 16px; border-bottom:1px dashed var(--line);
            white-space:pre-wrap; max-height:120px; overflow:auto; display:none; }
   .think.show { display:block; }
   .answer { padding:14px 16px; white-space:pre-wrap; line-height:1.75; font-size:14.5px; min-height:20px; }
@@ -45,6 +76,161 @@
   .pagenav .pn { font-size:13px; text-decoration:none; color:var(--sub); padding:5px 12px; border-radius:7px; line-height:1; }
   .pagenav .pn:hover { background:var(--card); color:var(--ink); }
   .pagenav .pn.active { color:var(--ink); background:var(--card); font-weight:600; }
+
+  /* ── Agent quick-entry card (M1 iteration) ────────────────────────── */
+  .hz-top-grid { display:grid; grid-template-columns:1.55fr 1fr; gap:16px; align-items:stretch; }
+  @media (max-width:760px) { .hz-top-grid { grid-template-columns:1fr; } }
+  .hz-main-col { display:flex; flex-direction:column; }
+  .hz-agent-card { border:1px solid var(--green); border-radius:12px; background:var(--card); padding:16px 18px; display:flex; flex-direction:column; gap:9px; }
+  .hz-agent-badge { align-self:flex-start; font-size:10.5px; font-weight:700; letter-spacing:.04em; color:var(--green); background:var(--panel); border:1px solid var(--green); padding:2px 8px; border-radius:10px; }
+  .hz-agent-title { font-size:15.5px; font-weight:700; }
+  .hz-agent-desc { font-size:12px; color:var(--sub); line-height:1.6; margin:0; }
+  .hz-agent-card textarea { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:9px 11px; font:inherit; font-size:12.5px; resize:none; color:var(--ink); }
+  .hz-agent-foot { display:flex; align-items:center; gap:8px; }
+  .hz-agent-hint { font-size:11px; color:var(--sub); }
+  .hz-agent-foot button { background:var(--green-fill); color:#fff; padding:0 14px; height:32px; font-size:12.5px; border-radius:8px; margin-left:auto; }
+
+  /* ── Persisted-artifact banner (M2/M3: export/draw/project actions) ── */
+  .persisted-banner { display:none; margin-top:16px; border:1px solid var(--green); border-radius:10px; background:var(--green-tint); padding:12px 16px; align-items:center; gap:12px; font-size:13px; flex-wrap:wrap; }
+  .persisted-banner.show { display:flex; }
+  .persisted-banner b { color:var(--green); }
+  .persisted-actions { margin-left:auto; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .persisted-actions a, .persisted-actions button { background:var(--green-fill); color:#fff; padding:6px 14px; border-radius:8px; text-decoration:none; font-weight:600; font-size:12.5px; border:0; font-family:inherit; cursor:pointer; white-space:nowrap; }
+  .persisted-actions a { display:inline-block; }
+  .persisted-actions button.secondary, .persisted-actions a.secondary { background:var(--panel); color:var(--green); border:1px solid var(--green); }
+  .persisted-actions button:disabled { opacity:.6; cursor:default; }
+
+  /* ── Diagram generation box (Wave 3, FR-D1 — supersedes M2's single-type
+     "生成架构图" box: now a 3-type chip selector + 动态 checkbox feeding
+     POST /api/runs/{run_id}/diagram {type,animate}) ─────────────────────── */
+  .arch-box { display:none; margin-top:12px; border:1px solid var(--line); border-radius:10px; background:var(--panel); padding:12px 16px; font-size:12.5px; }
+  .arch-box.show { display:block; }
+  .arch-head { font-weight:600; font-size:13px; margin-bottom:10px; }
+  .diagram-type-row { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .diagram-type-chip {
+    font:inherit; font-size:12px; padding:6px 13px; border-radius:20px; cursor:pointer;
+    border:1px solid var(--line); background:var(--bg); color:var(--sub);
+  }
+  .diagram-type-chip:hover { border-color:var(--green); color:var(--ink); }
+  .diagram-type-chip.on { background:var(--invert-bg); color:var(--invert-ink); border-color:var(--invert-bg); }
+  .diagram-animate-row { display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--sub); margin-bottom:10px; cursor:pointer; }
+  .diagram-animate-row input { cursor:pointer; }
+  .diagram-gen-btn { height:34px; padding:0 18px; font-size:12.5px; }
+  .arch-status { max-height:160px; overflow:auto; margin-top:10px; }
+  .arch-status-line { color:var(--sub); padding:2px 0; font-family:monospace; font-size:11.5px; white-space:pre-wrap; }
+  .arch-status-line.ok { color:var(--green); }
+  .arch-status-line.err { color:var(--red); }
+  .arch-result { margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); }
+  .arch-result-badges { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  /* deliberate literal white (not themed): diagram SVGs are rendered server-side
+     assuming a white canvas; the API contract has no dark-theme render variant, so we
+     keep a fixed white backing plate rather than let dark-colored diagram strokes/text
+     disappear against a dark panel. */
+  .arch-result img, .arch-result object { width:100%; max-width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; display:block; }
+  .arch-result-actions { margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .arch-result-actions a { border:1px solid var(--line); border-radius:8px; padding:5px 12px; font-size:12px; text-decoration:none; color:var(--ink); }
+  .diagram-view-seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .diagram-view-seg button { font:inherit; font-size:12px; padding:5px 12px; border:0; background:var(--panel); color:var(--ink); cursor:pointer; }
+  .diagram-view-seg button + button { border-left:1px solid var(--line); }
+  .diagram-view-seg button.on { background:var(--invert-bg); color:var(--invert-ink); }
+
+  /* ── 宣传动画 (Doc E, FR-E1b)：与图谱生成同结构（复用 .arch-box / .arch-status /
+     .arch-result），预览沿用 .arch-result object 的白底容器，额外锁 1280×720
+     (16:9) 比例、宽度自适应——object 无内建高度时会塌成默认小框，aspect-ratio
+     兜底。 ─────────────────────────────────────────────────────────────── */
+  .promo-sub { font-size:11.5px; color:var(--sub); margin:0 0 10px; line-height:1.55; }
+  .arch-result object.promo-anim { aspect-ratio:1280 / 720; height:auto; }
+  /* 成片交付包：动画播放区下方的 remotion-ready 交付件下载区（SVG/PNG/SRT/配音稿）。 */
+  .promo-pkg { margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); }
+  .promo-pkg-head { font-weight:600; font-size:12px; margin-bottom:8px; color:var(--ink); }
+  .promo-pkg-note { font-size:11px; color:var(--sub); margin-top:8px; line-height:1.5; }
+
+  /* ── Run artifact rows (Wave 3: every artifact for a run is now listed —
+     not just the first "doc" one — so diagram-type artifacts are viewable
+     from 历史 RUNS too). .run-row .act below already has flex-wrap:wrap +
+     gap:6px (see "Runs history" block further down) — that's all multiple
+     chips need to wrap cleanly, so nothing to add here. ────────────────── */
+  .run-artifact-chip { display:inline-flex; align-items:center; gap:4px; padding-left:6px; }
+  .run-artifact-chip + .run-artifact-chip { border-left:1px dashed var(--line); padding-left:10px; }
+  .run-artifact-type { font-size:10px; color:var(--sub); font-family:monospace; }
+  .run-artifact-none { color:var(--sub); font-size:11px; }
+  .run-modal-img { max-width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; display:block; margin:0 auto; }
+  /* SVG 产物在查看器里走 <object>（不是 <img>）：<img> 会冻结 SVG 内的 CSS
+     @keyframes / 部分 SMIL（宣传动画与动态图谱会静止）；<object> 给完整文档
+     上下文让动画自动播放。白底同 .run-modal-img（服务端按白画布渲染）。 */
+  .run-modal-obj { width:100%; max-width:100%; min-height:220px; border:1px solid var(--line); border-radius:6px; background:#fff; display:block; margin:0 auto; }
+
+  /* ── Runs history (collapsible) ───────────────────────────────────── */
+  .runs-section { margin-top:28px; border:1px solid var(--line); border-radius:12px; background:var(--card); overflow:hidden; }
+  .runs-section summary { cursor:pointer; padding:12px 16px; font-weight:700; font-size:13.5px; list-style:none; display:flex; align-items:center; gap:8px; color:var(--ink); }
+  .runs-section summary::-webkit-details-marker { display:none; }
+  .runs-section summary::before { content:"▸"; color:var(--sub); display:inline-block; transition:transform .15s; }
+  .runs-section[open] summary::before { transform:rotate(90deg); }
+  .runs-count { font-weight:400; color:var(--sub); font-size:12px; }
+  .runs-list { border-top:1px solid var(--line); background:var(--panel); }
+  .run-row { display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--line); font-size:12.5px; }
+  .run-row:last-child { border-bottom:0; }
+  .run-row .t { color:var(--sub); font-family:monospace; font-size:11px; flex:none; width:112px; }
+  .run-row .idea { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .run-row .st { flex:none; font-size:11px; color:var(--sub); }
+  .run-row .act { flex:none; display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; max-width:220px; }
+  .run-row .act button, .run-row .act a { background:transparent; color:var(--ink); border:1px solid var(--line); padding:3px 9px; border-radius:6px; font-size:11px; text-decoration:none; cursor:pointer; font-family:inherit; }
+  .runs-empty { padding:20px 16px; color:var(--sub); font-size:12.5px; text-align:center; }
+
+  /* ── Run artifact viewer (lightweight modal) ──────────────────────── */
+  .run-modal-overlay { position:fixed; inset:0; background:rgba(20,20,20,.4); display:flex; align-items:center; justify-content:center; z-index:50; padding:24px; }
+  .run-modal { width:680px; max-width:100%; max-height:80vh; background:var(--panel); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 20px 50px rgba(0,0,0,.3); }
+  .run-modal-head { display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--card); font-weight:700; font-size:13px; color:var(--ink); }
+  .run-modal-dl { background:var(--green-fill); color:#fff; padding:5px 12px; border-radius:7px; font-size:11.5px; text-decoration:none; font-weight:600; }
+  .run-modal-close { background:transparent; border:1px solid var(--line); color:var(--sub); width:26px; height:26px; padding:0; border-radius:7px; }
+  .run-modal-body { margin:0; padding:16px; overflow:auto; word-break:break-word; font-size:12.5px; line-height:1.7; color:var(--ink); }
+
+  /* ── Lightweight markdown rendering inside the run modal (M3: mermaid) ── */
+  .run-modal-body .md-h1 { font-size:17px; font-weight:700; margin:14px 0 8px; color:var(--ink); }
+  .run-modal-body .md-h1:first-child, .run-modal-body .md-h2:first-child, .run-modal-body .md-h3:first-child { margin-top:0; }
+  .run-modal-body .md-h2 { font-size:15px; font-weight:700; margin:12px 0 6px; color:var(--ink); }
+  .run-modal-body .md-h3 { font-size:13.5px; font-weight:700; margin:10px 0 5px; color:var(--ink); }
+  .run-modal-body .md-p { white-space:pre-wrap; word-break:break-word; margin:4px 0; }
+  .run-modal-body .md-list { margin:4px 0 8px 20px; padding:0; }
+  .run-modal-body .md-list li { margin:2px 0; }
+  .run-modal-body .md-code { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; overflow:auto; font-family:monospace; font-size:12px; white-space:pre; margin:8px 0; color:var(--ink); }
+  /* mermaid re-renders with a matching light/dark mermaid theme (see applyMermaidTheme());
+     the panel backing plate always matches, so diagram strokes never land on a mismatched
+     background (light-on-light or dark-on-dark). */
+  .run-modal-body .md-mermaid { margin:12px 0; text-align:center; overflow:auto; background:var(--panel); border-radius:8px; padding:10px 6px; }
+  .run-modal-body .md-mermaid svg { max-width:100%; height:auto; }
+  .run-modal-body .md-mermaid.md-mermaid-fallback { text-align:left; background:transparent; padding:0; }
+  .run-modal-body .md-rule { border:0; border-top:1px solid var(--line); margin:12px 0; }
+
+  /* ── T2 (Doc E, FR-E2): 反馈分析 modal（复用 .run-modal 外壳）+ 轻量 toast ── */
+  /* 双模式切换（粘贴用户反馈 / AI 校验检查，Doc E FR-E2b）：段位钮沿用图谱
+     type-chip 的选中观感（反色底），AI 说明卡走 card 变量，双主题自适应。 */
+  .fb-mode-row { display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; }
+  .fb-mode-btn { font:inherit; font-size:12.5px; font-weight:600; padding:7px 15px; border-radius:20px; cursor:pointer;
+                 border:1px solid var(--line); background:var(--bg); color:var(--sub); }
+  .fb-mode-btn:hover { border-color:var(--green); color:var(--ink); }
+  .fb-mode-btn.on { background:var(--invert-bg); color:var(--invert-ink); border-color:var(--invert-bg); }
+  .fb-mode-btn:disabled { opacity:.5; cursor:default; }
+  .fb-ai-card { border:1px solid var(--line); border-radius:10px; background:var(--card); padding:14px 16px; margin:0 0 4px; }
+  .fb-ai-desc { margin:0; font-size:13.5px; line-height:1.75; color:var(--ink); }
+  .fb-ai-desc b { color:var(--green); }
+  .fb-desc { color:var(--sub); font-size:13px; margin:0 0 12px; line-height:1.65; }
+  .fb-input { width:100%; border:1px solid var(--line); border-radius:10px; padding:11px 13px; font:inherit; font-size:13.5px; resize:vertical; min-height:120px; background:var(--panel); color:var(--ink); }
+  .fb-actions { display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap; }
+  .fb-submit { background:var(--green-fill); color:#fff; padding:0 18px; height:36px; border-radius:9px; font-size:13px; }
+  .fb-stream { margin-top:16px; border-top:1px dashed var(--line); padding-top:12px; }
+  .fb-status { color:var(--sub); font-size:12px; font-family:monospace; min-height:16px; margin-bottom:8px; white-space:pre-wrap; }
+  .fb-content { font-size:13.5px; line-height:1.7; color:var(--ink); }
+  .fb-content:empty { display:none; }
+  .fb-done { margin-top:16px; border:1px solid var(--green); border-radius:10px; background:var(--green-tint); padding:12px 14px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:13px; }
+  .fb-done-label b { color:var(--green); }
+  .fb-done-actions { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
+  .fb-done-btn { background:var(--green-fill); color:#fff; padding:6px 14px; border-radius:8px; text-decoration:none; font-weight:600; font-size:12.5px; border:0; font-family:inherit; cursor:pointer; }
+  .fb-done-btn.secondary { background:var(--panel); color:var(--green); border:1px solid var(--green); }
+  .hz-toast { position:fixed; left:50%; bottom:32px; transform:translateX(-50%) translateY(12px); background:var(--invert-bg); color:var(--invert-ink);
+              padding:11px 20px; border-radius:10px; font-size:13px; box-shadow:0 8px 28px rgba(0,0,0,.28); opacity:0; pointer-events:none;
+              transition:opacity .18s, transform .18s; z-index:60; max-width:80vw; text-align:center; }
+  .hz-toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
 </style>
 </head>
 <body>
@@ -56,27 +242,225 @@
     <a class="pn" href="/console/">控制台</a>
   </nav>
   <div class="badge"><span class="dot" id="dot"></span><span id="status">连接后端…</span></div>
+  <span id="authState" class="auth-state" title="点击进入控制台"></span>
+  <button id="themeToggle" class="theme-toggle" title="切换深色/浅色" aria-label="切换深色/浅色">🌙</button>
 </header>
 <main>
   <h1>把一句话产品想法，跑成一条真实产研流水线</h1>
   <p class="lede">这不是 mock —— 下面每一步都是对 <b>DeepSeek v4 pro</b> 的真实调用，
-    <b>需求分析 → PRD → 原型</b> 逐级把上一步的产出喂给下一步，边生成边流式返回。
+    <b>需求分析 → PRD → 原型 → 宣传方案</b> 逐级把上一步的产出喂给下一步，边生成边流式返回。
     完整的控制台原型在 <a href="/console/">/console/</a>。</p>
 
-  <div class="row">
-    <textarea id="idea" placeholder="例如：给商用 KTV 做一个语音点歌 Agent，用户说歌名或哼一句就能点歌…"></textarea>
-    <button id="run">运行 Pipeline</button>
+  <div class="hz-top-grid">
+    <div class="hz-main-col">
+      <div class="row">
+        <textarea id="idea" placeholder="例如：给商用 KTV 做一个语音点歌 Agent，用户说歌名或哼一句就能点歌…"></textarea>
+        <button id="run">运行 Pipeline</button>
+      </div>
+      <div class="hint">Ctrl/⌘ + Enter 运行 · 每步展开可看模型「思考中」</div>
+    </div>
+    <div class="hz-agent-card">
+      <span class="hz-agent-badge">本次迭代新增</span>
+      <div class="hz-agent-title">◈ 新建 Agent</div>
+      <p class="hz-agent-desc">一句话描述「目的」与「目标」，系统自动分解并生成 Agent.md 与 Memory.md。</p>
+      <textarea id="agentGoal" rows="3" placeholder="例：每周自动整理团队周报…"></textarea>
+      <div class="hz-agent-foot">
+        <!-- 联合追加修复：模型名不再写死（原 fable5/sonnet5 与实际能力不符）——
+             health() 成功后用 /api/health 的 planner_model/executor_model 填充，
+             取不到时保持这里的「规划 · 执行」角色词默认。 -->
+        <span class="hz-agent-hint" id="agentHint">规划 · 执行</span>
+        <button id="agentGo">去控制台创建 →</button>
+      </div>
+    </div>
   </div>
-  <div class="hint">Ctrl/⌘ + Enter 运行 · 每步展开可看模型「思考中」</div>
 
   <div id="stages"></div>
+
+  <div id="persisted" class="persisted-banner"></div>
+  <div id="archBox" class="arch-box"></div>
+  <div id="promoBox" class="arch-box"></div>
+
+  <details class="runs-section" id="runsSection">
+    <summary>历史 RUNS <span id="runsCount" class="runs-count"></span></summary>
+    <div id="runsList" class="runs-list"><div class="runs-empty">加载中…</div></div>
+  </details>
 </main>
 <footer>Hermes Console · vertical slice · FastAPI + DeepSeek v4 pro (SSE streaming) · 本地 Docker 部署</footer>
 
+<div id="runModalOverlay" class="run-modal-overlay" style="display:none">
+  <div class="run-modal">
+    <div class="run-modal-head">
+      <span id="runModalTitle">产物</span>
+      <div style="flex:1"></div>
+      <a id="runModalDownload" class="run-modal-dl" href="#" download>下载</a>
+      <button id="runModalClose" class="run-modal-close">✕</button>
+    </div>
+    <div id="runModalBody" class="run-modal-body"></div>
+  </div>
+</div>
+
+<!-- 反馈分析 modal (Doc E, FR-E2)：粘贴真实用户反馈 → 流式结构化分析 + 改进意见
+     → 产物挂同 run，可下载 / 查看完整。复用 .run-modal 外壳与主题变量。 -->
+<div id="feedbackOverlay" class="run-modal-overlay" style="display:none">
+  <div class="run-modal">
+    <div class="run-modal-head">
+      <span id="fbModalTitle">反馈分析</span>
+      <div style="flex:1"></div>
+      <button id="fbModalClose" class="run-modal-close">✕</button>
+    </div>
+    <div class="run-modal-body">
+      <!-- 双模式 (Doc E, FR-E2b)：user=粘贴真实反馈（默认）/ ai_review=AI 免输入对抗自检 -->
+      <div class="fb-mode-row">
+        <button id="fbModeUser" class="fb-mode-btn on" type="button">粘贴用户反馈</button>
+        <button id="fbModeAi" class="fb-mode-btn" type="button">AI 校验检查</button>
+      </div>
+      <div id="fbUserPane">
+        <p class="fb-desc">粘贴真实用户反馈，逐条分析并生成改进意见——系统会做主题聚类，并尽量把每条意见回链到对应需求条目。</p>
+        <textarea id="fbInput" class="fb-input" placeholder="把用户的真实反馈粘进来——一条或多条都行，每条一行更清晰…"></textarea>
+        <div class="fb-actions">
+          <button id="fbSubmit" class="fb-submit">开始分析</button>
+          <span class="hint" style="margin:0">仅分析你粘贴的文本，不编造数据 · ⌘/Ctrl+Enter 提交</span>
+        </div>
+      </div>
+      <div id="fbAiPane" style="display:none">
+        <div class="fb-ai-card">
+          <p class="fb-ai-desc"><b>无需用户数据：</b>AI 将按 <b>需求一致性 / 完整性 / 可行性 / 体验风险</b> 四维对本次产出做对抗性自检，生成改进报告。报告将明确标注为 <b>AI 自检，非用户反馈</b>。</p>
+        </div>
+        <div class="fb-actions">
+          <button id="fbReviewSubmit" class="fb-submit">开始校验</button>
+          <span class="hint" style="margin:0">不读取任何用户数据 · 报告头标注「AI 校验自检 · 非用户反馈」</span>
+        </div>
+      </div>
+      <div id="fbStream" class="fb-stream" style="display:none">
+        <div id="fbStatus" class="fb-status"></div>
+        <div id="fbContent" class="fb-content"></div>
+      </div>
+      <div id="fbDone" class="fb-done" style="display:none"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 缓存根治：?v= 与 /console/ header 版本徽章同源（components.jsx 的
+     v0.7.0）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
+     但浏览器 memory cache 不回源，query 参数是零依赖的可靠失效手段。 -->
+<script src="vendor/mermaid.min.js?v=0.6.5"></script>
 <script>
-const STAGES = [{key:"req",title:"需求分析"},{key:"prd",title:"PRD 编写"},{key:"proto",title:"原型描述"}];
+// 四段主管线（Doc E, FR-E1）：促销/宣传段作为第 4 段追加——buildCards() 与
+// handle() 都按 stage key 通用驱动（无硬编码 3），新增一段仅需在此数组补一项。
+const STAGES = [{key:"req",title:"需求分析"},{key:"prd",title:"PRD 编写"},{key:"proto",title:"原型描述"},{key:"promo",title:"宣传方案"}];
 const el = (id) => document.getElementById(id);
 const cards = {};
+let currentRunId = null; // populated from the "persisted" SSE event; drives 生成图谱/转为项目
+
+// ── Wave 3, FR-D1: diagram type selector state (module-level — archBox is
+// rebuilt fresh per run via initArchBox(), but the selected type/animate
+// choice deliberately persists across runs so re-generating the same type
+// for a new idea doesn't reset the picker). ──────────────────────────────
+const DIAGRAM_TYPES = [
+  { key: "business_arch", label: "业务架构图" },
+  { key: "product_arch", label: "产品功能架构图" },
+  { key: "process_swimlane", label: "业务流程图（泳道）" },
+];
+let selectedDiagramType = DIAGRAM_TYPES[0].key;
+
+// ── Theme (T5): localStorage 'hermes_theme' shared with /console/, anti-flash script
+// in <head> already set the initial data-theme before first paint. ─────────────────
+function currentTheme() { return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light"; }
+function applyMermaidTheme() {
+  if (!window.mermaid) return;
+  try {
+    // suppressErrorRendering: without it, mermaid.render() on invalid syntax doesn't
+    // just reject the promise — it ALSO self-injects its own "bomb" error graphic
+    // into a detached/body-level DOM node as a side effect (found via manual testing:
+    // the error graphic appeared *outside* our modal, near <body>'s end, even though
+    // our code never touched it). That graphic is exactly the "blank/error block" Doc
+    // B's AC forbids. Suppressing it makes render() reject cleanly so our own
+    // showMermaidFallback() (a plain code block) is the only thing the user ever sees.
+    //
+    // securityLevel "strict" (P2-1): the rendered SVG goes into the page via
+    // innerHTML (see renderMermaidBlock), and diagram source is LLM-generated —
+    // "loose" would let a diagram smuggle raw HTML/click handlers through labels
+    // straight into that sink. "strict" makes mermaid sanitize label text and
+    // disable click bindings. Tradeoff (verified): plain node/edge text labels
+    // render unchanged; only embedded-HTML labels get escaped/neutered — none of
+    // our generated documents use those, so nothing user-visible is lost.
+    window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: currentTheme() === "dark" ? "dark" : "default" });
+  } catch (e) { /* mermaid optional — degrade gracefully at render time */ }
+}
+function setTheme(t) {
+  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.setItem("hermes_theme", t); } catch (e) {}
+  const btn = el("themeToggle");
+  if (btn) { btn.textContent = t === "dark" ? "☀️" : "🌙"; }
+  applyMermaidTheme(); // re-initializes mermaid's config for any *future* .render() calls;
+                        // an already-open modal's diagrams don't retroactively recolor —
+                        // acceptable for this prototype (closing/reopening re-renders themed).
+}
+function toggleTheme() { setTheme(currentTheme() === "dark" ? "light" : "dark"); }
+
+// ── T1: unified auth fetch wrapper (standalone document — /console/'s copy
+// in components.jsx can't be shared here, so this is the same small wrapper
+// implemented in place) ─────────────────────────────────────────────────
+function hzToken() { try { return localStorage.getItem("hermes_token"); } catch (e) { return null; } }
+// This page never *sets* a token (login lives in /console/, whose hzSetToken
+// seeds a path=/ SameSite=Lax cookie shared with this same-origin page — the
+// backend accepts that cookie as the auth fallback for <a download>
+// navigations, which can't carry an Authorization header). So the only
+// mutation this wrapper owns is the 401 clear, which must wipe BOTH stores.
+function hzClearToken() {
+  try { localStorage.removeItem("hermes_token"); } catch (e) {}
+  try { document.cookie = "hermes_token=; path=/; Max-Age=0"; } catch (e) {}
+}
+async function hzFetch(url, opts) {
+  opts = opts || {};
+  const token = hzToken();
+  const headers = Object.assign({}, opts.headers || {});
+  if (token) headers["Authorization"] = "Bearer " + token;
+  const resp = await fetch(url, Object.assign({}, opts, { headers }));
+  // Only react when WE attached a token and it got rejected — an anonymous
+  // 401 shouldn't wipe anything, and gating on `token` here is what keeps
+  // this from looping (once cleared, later 401s have nothing to react to).
+  if (resp.status === 401 && token) {
+    hzClearToken();
+    loadAuthState();
+  }
+  return resp;
+}
+
+// ── T2 (login-state dot) + T5 (Viewer can't run pipelines) ───────────────
+let hzRole = null;
+function applyRoleGating() {
+  const runBtn = el("run");
+  if (!runBtn) return;
+  if (hzRole === "Viewer") {
+    runBtn.disabled = true;
+    runBtn.title = "只读账号（Viewer）无法运行 Pipeline";
+  } else {
+    runBtn.title = "";
+    // don't clobber run()'s own disabled/"运行中…" toggle mid-run
+    if (runBtn.textContent !== "运行中…") runBtn.disabled = false;
+  }
+}
+async function loadAuthState() {
+  try {
+    const r = await hzFetch("/api/auth/me");
+    const j = await r.json();
+    hzRole = (j && j.role) || null;
+    const dot = el("authState");
+    if (dot) {
+      if (j && j.tenant && (j.authenticated || j.tenant.id === 1)) {
+        dot.textContent = j.tenant.name || j.tenant.slug || "已登录";
+        dot.title = j.authenticated ? "打开组织控制台" : "本地演示组织 · 打开控制台";
+        dot.style.display = "inline-flex";
+        dot.onclick = () => { window.location.href = "/console/"; };
+      } else {
+        dot.style.display = "none";
+        dot.onclick = null;
+      }
+    }
+  } catch (e) { /* best-effort only — health()/badge already surfaces backend-down state */ }
+  applyRoleGating();
+}
 
 function buildCards() {
   const box = el("stages"); box.innerHTML = "";
@@ -92,8 +476,15 @@ function buildCards() {
 
 async function health() {
   try {
-    const r = await fetch("/api/health"); const j = await r.json();
+    const r = await hzFetch("/api/health"); const j = await r.json();
     el("dot").className = "dot ok"; el("status").textContent = j.model + " · 就绪";
+    // 联合追加修复：快捷卡脚注的模型名改为 /api/health 真实值（planner_model/
+    // executor_model），不再写死 fable5/sonnet5；字段缺失时退回角色词。
+    const hint = el("agentHint");
+    if (hint) {
+      hint.textContent = (j.planner_model ? "规划 " + j.planner_model : "规划") +
+                         " · " + (j.executor_model ? "执行 " + j.executor_model : "执行");
+    }
   } catch { el("dot").className = "dot err"; el("status").textContent = "后端未连接（docker compose up）"; }
 }
 
@@ -101,9 +492,13 @@ async function run() {
   const idea = el("idea").value.trim();
   if (!idea) { el("idea").focus(); return; }
   buildCards();
+  el("persisted").className = "persisted-banner"; // hide any banner from a previous run
+  el("archBox").className = "arch-box"; el("archBox").innerHTML = ""; // hide any arch-diagram result from a previous run
+  el("promoBox").className = "arch-box"; el("promoBox").innerHTML = ""; // hide any promo-animation result from a previous run
+  currentRunId = null;
   el("run").disabled = true; el("run").textContent = "运行中…";
   try {
-    const resp = await fetch("/api/pipeline/run", {
+    const resp = await hzFetch("/api/pipeline/run", {
       method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({idea})
     });
     const reader = resp.body.getReader(); const dec = new TextDecoder(); let buf = "";
@@ -121,21 +516,908 @@ async function run() {
     alert("运行出错: " + e);
   } finally {
     el("run").disabled = false; el("run").textContent = "运行 Pipeline";
+    loadRuns();
   }
 }
 
 function handle(ev) {
+  // "persisted" is pipeline-level (no ev.stage) — handle before touching cards[ev.stage].
+  if (ev.type === "persisted") { showPersisted(ev); loadRuns(); return; }
   const c = cards[ev.stage];
   if (ev.type === "stage_start") { c.root.className = "stage active"; c.tag.textContent = "生成中…"; }
   else if (ev.type === "reasoning") { c.think.className = "think show"; c.think.textContent += ev.text; c.think.scrollTop = c.think.scrollHeight; }
   else if (ev.type === "content") { c.answer.textContent += ev.text; window.scrollTo(0, document.body.scrollHeight); }
   else if (ev.type === "stage_done") { c.root.className = "stage done"; c.tag.textContent = "✓ 完成"; }
   else if (ev.type === "error") { alert("后端错误: " + ev.message); }
+  // any other/unknown event type is silently ignored (forward-compatible)
+}
+
+// ── Persisted-artifact banner: MD 下载 + 打印/PDF + 转为项目 (Wave 3: the
+// old single "生成架构图" trigger button is gone — initArchBox() below now
+// renders the type-selector panel directly under this banner, no extra click
+// needed to reveal it) ──────────────────────────────────────────────────────
+function showPersisted(ev) {
+  currentRunId = ev.run_id != null ? ev.run_id : currentRunId;
+  const box = el("persisted");
+  const version = ev.version != null ? "v" + ev.version : "";
+  const artifactId = ev.artifact_id;
+  box.className = "persisted-banner show";
+  box.innerHTML = "";
+  const label = document.createElement("span");
+  label.innerHTML = "需求文档已落盘 <b>" + escapeHtml(version) + "</b>";
+  box.appendChild(label);
+
+  const actions = document.createElement("div");
+  actions.className = "persisted-actions";
+
+  if (artifactId != null) {
+    const dl = document.createElement("a");
+    dl.textContent = "下载 MD";
+    dl.href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/download";
+    dl.setAttribute("download", "");
+    actions.appendChild(dl);
+
+    const printA = document.createElement("a");
+    printA.className = "secondary";
+    printA.textContent = "打印/PDF 视图";
+    printA.href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/print";
+    printA.target = "_blank"; printA.rel = "noopener";
+    actions.appendChild(printA);
+
+    const pdfA = document.createElement("a");
+    pdfA.className = "secondary";
+    pdfA.textContent = "导出 PDF";
+    pdfA.href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/pdf";
+    pdfA.target = "_blank"; pdfA.rel = "noopener";
+    actions.appendChild(pdfA);
+  }
+
+  const projBtn = document.createElement("button");
+  projBtn.className = "secondary";
+  projBtn.textContent = "转为项目";
+  projBtn.addEventListener("click", () => convertToProject(currentRunId, projBtn));
+  actions.appendChild(projBtn);
+
+  // 反馈 / 校验入口 (Doc E, FR-E2 + FR-E2b)：一个入口进 modal，里面选 user
+  // （粘贴真实反馈）或 ai_review（AI 免输入对抗自检）。Viewer 点击时后端回 403，
+  // streamFeedback 里以 toast 兜底（不在这里按角色藏按钮——历史行同款入口也一致）。
+  const fbBtn = document.createElement("button");
+  fbBtn.className = "secondary";
+  fbBtn.textContent = "反馈 / 校验";
+  fbBtn.addEventListener("click", () => openFeedbackModal(currentRunId));
+  actions.appendChild(fbBtn);
+
+  box.appendChild(actions);
+  initArchBox();
+  initPromoBox();
+}
+
+// ── 图谱生成入口 (Wave 3, FR-D1): 三型 chip 选择器 + 动态 checkbox，直接
+// 挂在 persisted 之后（不再需要额外点击「生成架构图」才展开）。三型可对同一
+// run 依次生成——简化取舍：展示区只保留"最近一次生成"的结果，更早的生成
+// history 通过下方「历史 RUNS」的产物行回看（每个产物都可查看/下载），不在
+// 这里堆叠多张卡片。 ─────────────────────────────────────────────────────
+function initArchBox() {
+  const box = el("archBox");
+  box.className = "arch-box show";
+  box.innerHTML =
+    '<div class="arch-head">生成图谱</div>' +
+    '<div class="diagram-type-row" id="diagramTypeRow"></div>' +
+    '<label class="diagram-animate-row"><input type="checkbox" id="diagramAnimate" /> 动态（额外生成流光动画 SVG，浏览器内自动播放）</label>' +
+    '<button id="diagramGenBtn" class="diagram-gen-btn">生成图谱</button>' +
+    '<div class="arch-status" id="archStatusWrap"></div>' +
+    '<div id="archResultWrap"></div>';
+
+  const typeRow = el("diagramTypeRow");
+  DIAGRAM_TYPES.forEach((t) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "diagram-type-chip" + (t.key === selectedDiagramType ? " on" : "");
+    chip.textContent = t.label;
+    chip.addEventListener("click", () => {
+      selectedDiagramType = t.key;
+      Array.from(typeRow.children).forEach((c) => c.classList.remove("on"));
+      chip.classList.add("on");
+    });
+    typeRow.appendChild(chip);
+  });
+
+  el("diagramGenBtn").addEventListener("click", () => generateDiagram(currentRunId));
+}
+
+// ── 生成图谱 (Wave 3, FR-D1): POST /api/runs/{id}/diagram {type,animate} →
+// SSE status/attempt/check_report/done/error — same envelope shape as M2's
+// arch-diagram endpoint, now parameterized by type and able to return a third
+// animated_artifact_id alongside svg/png. ────────────────────────────────
+async function generateDiagram(runId) {
+  if (runId == null) { alert("缺少 run_id，无法生成图谱"); return; }
+  const genBtn = el("diagramGenBtn");
+  const animate = el("diagramAnimate").checked;
+  const type = selectedDiagramType;
+  const typeLabel = (DIAGRAM_TYPES.find((t) => t.key === type) || {}).label || type;
+
+  const statusWrap = el("archStatusWrap");
+  statusWrap.innerHTML = "";
+  el("archResultWrap").innerHTML = "";
+  genBtn.disabled = true; genBtn.textContent = "生成中…";
+
+  function addLine(text, cls) {
+    const d = document.createElement("div");
+    d.className = "arch-status-line" + (cls ? " " + cls : "");
+    d.textContent = text;
+    statusWrap.appendChild(d);
+    statusWrap.scrollTop = statusWrap.scrollHeight;
+  }
+
+  try {
+    const resp = await hzFetch("/api/runs/" + encodeURIComponent(runId) + "/diagram", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type, animate }),
+    });
+    if (!resp.ok || !resp.body) throw new Error("HTTP " + resp.status);
+    const reader = resp.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    while (true) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
+        if (!line.startsWith("data:")) continue;
+        let ev; try { ev = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+        if (ev.type === "status") addLine(ev.text || "");
+        else if (ev.type === "attempt") addLine("第 " + ev.n + " 次尝试…");
+        else if (ev.type === "check_report") {
+          const failures = Array.isArray(ev.failures) ? ev.failures : [];
+          addLine((ev.passed ? "✓ " : "· ") + "确定性检查 " + (ev.passed ? "全部通过" : (failures.length + " 项未通过，重试中")), ev.passed ? "ok" : "");
+          failures.forEach((f) => addLine("  · " + (typeof f === "string" ? f : JSON.stringify(f))));
+        } else if (ev.type === "done") {
+          addLine("✓ 图谱已生成：" + (ev.filename || ""), "ok");
+          renderDiagramResult(ev, typeLabel);
+          loadRuns(); // so 历史 RUNS 的产物行立即能看到新产物
+        } else if (ev.type === "error") {
+          addLine("✗ 生成失败：" + (ev.message || "未知错误"), "err");
+        }
+        // any other/unknown event type is silently ignored (forward-compatible)
+      }
+    }
+  } catch (e) {
+    addLine("✗ 连接失败：" + e.message, "err");
+  } finally {
+    genBtn.disabled = false; genBtn.textContent = "生成图谱";
+  }
+}
+
+// done → 展示区：类型徽章 + 产物名徽章 + 内联 <img>（静态 svg）+ 有
+// animated_artifact_id 时的「静态/动态」切换钮（动态直接把 <img src> 指向
+// animated svg，SMIL 在浏览器里原生自动播放，不需要额外播放器）+ PNG 下载。
+function renderDiagramResult(ev, typeLabel) {
+  const wrap = el("archResultWrap");
+  wrap.innerHTML = "";
+  const card = document.createElement("div");
+  card.className = "arch-result";
+
+  const badges = document.createElement("div");
+  badges.className = "arch-result-badges";
+  const typeBadge = document.createElement("span");
+  typeBadge.className = "tag";
+  typeBadge.textContent = typeLabel;
+  badges.appendChild(typeBadge);
+  if (ev.filename) {
+    const nameBadge = document.createElement("span");
+    nameBadge.className = "tag";
+    nameBadge.textContent = ev.filename;
+    badges.appendChild(nameBadge);
+  }
+  card.appendChild(badges);
+
+  const hasAnimated = ev.animated_artifact_id != null;
+  let showingAnimated = false;
+  // SVG 预览用 <object>：<img> 是"静态图像上下文"，部分浏览器不跑 SVG 内的
+  // CSS @keyframes（动态图谱流光会冻结）；<object> 给完整文档上下文。切换
+  // 静态/动态时整体重建节点（部分浏览器对复用 <object> 改 data 不重载）。
+  let imgHolder = null;
+  if (ev.svg_artifact_id != null) {
+    imgHolder = document.createElement("div");
+    imgHolder.className = "arch-preview-holder";
+    card.appendChild(imgHolder);
+  }
+  function setImgSrc() {
+    if (!imgHolder) return;
+    const id = showingAnimated ? ev.animated_artifact_id : ev.svg_artifact_id;
+    if (id == null) return;
+    imgHolder.innerHTML = "";
+    const obj = document.createElement("object");
+    obj.type = "image/svg+xml";
+    obj.setAttribute("aria-label", ev.filename || "图谱");
+    obj.data = "/api/artifacts/" + encodeURIComponent(id);
+    imgHolder.appendChild(obj);
+  }
+  setImgSrc();
+
+  const actions = document.createElement("div");
+  actions.className = "arch-result-actions";
+  if (hasAnimated && imgHolder) {
+    const seg = document.createElement("div");
+    seg.className = "diagram-view-seg";
+    const staticBtn = document.createElement("button");
+    staticBtn.type = "button"; staticBtn.textContent = "静态"; staticBtn.className = "on";
+    const animBtn = document.createElement("button");
+    animBtn.type = "button"; animBtn.textContent = "动态";
+    staticBtn.addEventListener("click", () => {
+      showingAnimated = false; setImgSrc();
+      staticBtn.classList.add("on"); animBtn.classList.remove("on");
+    });
+    animBtn.addEventListener("click", () => {
+      showingAnimated = true; setImgSrc();
+      animBtn.classList.add("on"); staticBtn.classList.remove("on");
+    });
+    seg.appendChild(staticBtn); seg.appendChild(animBtn);
+    actions.appendChild(seg);
+  }
+  if (ev.png_artifact_id != null) {
+    const dl = document.createElement("a");
+    dl.textContent = "下载 PNG";
+    dl.href = "/api/artifacts/" + encodeURIComponent(ev.png_artifact_id) + "/download";
+    dl.setAttribute("download", "");
+    actions.appendChild(dl);
+  }
+  card.appendChild(actions);
+  wrap.appendChild(card);
+}
+
+// ── 宣传动画 (Doc E, FR-E1b): 与图谱生成同 SSE 信封（status/attempt/
+// check_report/done/error），独立状态区 + 独立结果区——与图谱生成互不阻塞、
+// 各自禁重复点击。生成后内联 <object> 播放动画 SVG（<img> 会冻结动画）+ 下载
+// 动画 SVG / 海报 PNG（poster 为 null 时不渲染下载链）。做成 archBox 之后的
+// 平行框（最小改动：完全复用 .arch-box/.arch-status/.arch-result 样式，不动
+// 图谱那套逻辑与状态）。──────────────────────────────────────────────────
+function initPromoBox() {
+  const box = el("promoBox");
+  box.className = "arch-box show";
+  box.innerHTML =
+    '<div class="arch-head">宣传动画</div>' +
+    '<p class="promo-sub">基于「宣传方案」段产出，自研纯 Python 渲染器出成可播放的动画 SVG + 海报 PNG（浏览器内自动播放）。</p>' +
+    '<button id="promoGenBtn" class="diagram-gen-btn">生成宣传动画</button>' +
+    '<div class="arch-status" id="promoStatusWrap"></div>' +
+    '<div id="promoResultWrap"></div>';
+  el("promoGenBtn").addEventListener("click", () => generatePromoAnimation(currentRunId));
+}
+
+// POST /api/runs/{id}/promo-animation → SSE status/attempt/check_report/done/error；
+// done{svg_artifact_id, poster_artifact_id|null, filename}；403=非 Admin/Engineer。
+async function generatePromoAnimation(runId) {
+  if (runId == null) { showToast("缺少 run_id，无法生成宣传动画"); return; }
+  const genBtn = el("promoGenBtn");
+  if (genBtn.disabled) return; // 生成中禁重复点击
+  const statusWrap = el("promoStatusWrap");
+  statusWrap.innerHTML = "";
+  el("promoResultWrap").innerHTML = "";
+  genBtn.disabled = true; genBtn.textContent = "生成中…";
+
+  function addLine(text, cls) {
+    const d = document.createElement("div");
+    d.className = "arch-status-line" + (cls ? " " + cls : "");
+    d.textContent = text;
+    statusWrap.appendChild(d);
+    statusWrap.scrollTop = statusWrap.scrollHeight;
+  }
+
+  try {
+    const resp = await hzFetch("/api/runs/" + encodeURIComponent(runId) + "/promo-animation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    if (resp.status === 403) { addLine("✗ 仅 Admin/Engineer 可生成宣传动画", "err"); showToast("只读/受限账号无法生成宣传动画（需 Admin/Engineer）"); throw new Error("__handled__"); }
+    if (!resp.ok || !resp.body) { addLine("✗ 生成失败：HTTP " + resp.status, "err"); showToast("宣传动画生成失败：HTTP " + resp.status); throw new Error("__handled__"); }
+    const reader = resp.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    while (true) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
+        if (!line.startsWith("data:")) continue;
+        let ev; try { ev = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+        if (ev.type === "status") addLine(ev.text || "");
+        else if (ev.type === "attempt") addLine("第 " + ev.n + " 次尝试…");
+        else if (ev.type === "check_report") {
+          const failures = Array.isArray(ev.failures) ? ev.failures : [];
+          addLine((ev.passed ? "✓ " : "· ") + "确定性检查 " + (ev.passed ? "全部通过" : (failures.length + " 项未通过，重试中")), ev.passed ? "ok" : "");
+          failures.forEach((f) => addLine("  · " + (typeof f === "string" ? f : JSON.stringify(f))));
+        } else if (ev.type === "done") {
+          addLine("✓ 宣传动画已生成：" + (ev.filename || ""), "ok");
+          renderPromoResult(ev);
+          loadRuns(); // 历史 RUNS 的产物行立即能看到新产物
+        } else if (ev.type === "error") {
+          addLine("✗ 生成失败：" + (ev.message || "未知错误"), "err");
+          showToast("宣传动画生成出错：" + (ev.message || "未知错误"));
+        }
+        // any other/unknown event type is silently ignored (forward-compatible)
+      }
+    }
+  } catch (e) {
+    if (e.message !== "__handled__") { addLine("✗ 连接失败：" + e.message, "err"); showToast("宣传动画生成失败：" + e.message); }
+  } finally {
+    genBtn.disabled = false; genBtn.textContent = "生成宣传动画";
+  }
+}
+
+// done → 展示区：产物名徽章 + 内联 <object> 播放动画 SVG（沿用图谱动态预览的
+// object 模式与 .arch-result 容器样式，1280×720 比例自适应宽度）+ 「下载动画
+// SVG」「海报 PNG」链接（poster_artifact_id 为 null 时不渲染海报链）。
+function renderPromoResult(ev) {
+  const wrap = el("promoResultWrap");
+  wrap.innerHTML = "";
+  const card = document.createElement("div");
+  card.className = "arch-result";
+
+  if (ev.filename) {
+    const badges = document.createElement("div");
+    badges.className = "arch-result-badges";
+    const nameBadge = document.createElement("span");
+    nameBadge.className = "tag";
+    nameBadge.textContent = ev.filename;
+    badges.appendChild(nameBadge);
+    card.appendChild(badges);
+  }
+
+  if (ev.svg_artifact_id != null) {
+    const holder = document.createElement("div");
+    holder.className = "promo-anim-holder";
+    const obj = document.createElement("object");
+    obj.type = "image/svg+xml";
+    obj.className = "promo-anim";
+    obj.setAttribute("aria-label", ev.filename || "宣传动画");
+    obj.data = "/api/artifacts/" + encodeURIComponent(ev.svg_artifact_id);
+    holder.appendChild(obj);
+    card.appendChild(holder);
+  }
+
+  // 成片交付包（追加）：四件 remotion-ready 交付件（动画 SVG / 海报 PNG / 字幕 SRT /
+  // 配音稿 MD），放在动画播放区下方；done 事件里为 null 的产物不渲染其链接。
+  const pkg = document.createElement("div");
+  pkg.className = "promo-pkg";
+  const pkgHead = document.createElement("div");
+  pkgHead.className = "promo-pkg-head";
+  pkgHead.textContent = "成片交付包";
+  pkg.appendChild(pkgHead);
+
+  const links = document.createElement("div");
+  links.className = "arch-result-actions";
+  function addPkgLink(id, label) {
+    if (id == null) return; // null 项不渲染
+    const a = document.createElement("a");
+    a.textContent = label;
+    a.href = "/api/artifacts/" + encodeURIComponent(id) + "/download";
+    a.setAttribute("download", "");
+    links.appendChild(a);
+  }
+  addPkgLink(ev.svg_artifact_id, "下载动画 SVG");
+  addPkgLink(ev.poster_artifact_id, "海报 PNG");
+  addPkgLink(ev.srt_artifact_id, "字幕 SRT");
+  addPkgLink(ev.voice_artifact_id, "配音稿 MD");
+  pkg.appendChild(links);
+
+  const note = document.createElement("div");
+  note.className = "promo-pkg-note";
+  note.textContent = "配合本机 remotion-video skill 可渲染带配音字幕的成片。";
+  pkg.appendChild(note);
+
+  card.appendChild(pkg);
+  wrap.appendChild(card);
+}
+
+// ── 转为项目 (M3, FR-A6): idempotent — a second click just navigates ──
+// requestConvertToProject() is the shared API call + 文案逻辑 (same endpoint,
+// body, and success/failure shape) reused by both the persisted-banner button
+// (convertToProject) and the 历史 RUNS 行内 button (convertRunRowToProject,
+// FR-A6 体验缺口修复 — 见下方 loadRuns()) so a run doesn't lose its one-time
+// conversion window the moment the page reloads and the banner is gone.
+async function requestConvertToProject(runId) {
+  const resp = await hzFetch("/api/runs/" + encodeURIComponent(runId) + "/project", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({})
+  });
+  if (!resp.ok) throw new Error("HTTP " + resp.status);
+  const proj = await resp.json();
+  return proj.id != null ? proj.id : (proj.project && proj.project.id);
+}
+
+async function convertToProject(runId, btn) {
+  if (runId == null) { alert("缺少 run_id，无法转为项目"); return; }
+  if (btn.dataset.projectId) { window.location.href = "/console/"; return; }
+  if (btn.disabled) return;
+  const orig = btn.textContent;
+  btn.disabled = true; btn.textContent = "转换中…";
+  try {
+    const id = await requestConvertToProject(runId);
+    btn.dataset.projectId = String(id != null ? id : "");
+    btn.textContent = id != null ? ("已转为项目 #" + id + " · 去控制台查看") : "已转为项目 · 去控制台查看";
+  } catch (e) {
+    btn.textContent = orig;
+    alert("转为项目失败: " + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// 历史 RUNS 行内版：成功后按钮原地换成「项目 #N」链接（href="/console/"，
+// 与横幅版"已转按钮点一下=去控制台"是同一落点，这里直接给真链接）+ toast；
+// 失败沿用横幅版同一 alert 文案。
+function makeProjectLink(id) {
+  const a = document.createElement("a");
+  a.textContent = "项目 #" + (id != null ? id : "");
+  a.href = "/console/";
+  return a;
+}
+async function convertRunRowToProject(runId, btn) {
+  if (runId == null) { alert("缺少 run_id，无法转为项目"); return; }
+  if (btn.disabled) return;
+  const orig = btn.textContent;
+  btn.disabled = true; btn.textContent = "转换中…";
+  try {
+    const id = await requestConvertToProject(runId);
+    btn.replaceWith(makeProjectLink(id));
+    alert(id != null ? ("已转为项目 #" + id) : "已转为项目");
+  } catch (e) {
+    btn.textContent = orig;
+    btn.disabled = false;
+    alert("转为项目失败: " + e.message);
+  }
+}
+
+// ── 历史 RUNS ─────────────────────────────────────────────────────────
+// Field mapping verified against the live backend (GET /api/runs):
+// {"runs":[{id, idea_text, status, started_at, finished_at, project_id,
+//           artifacts:[{id, type, filename, version, size}]}]}
+//
+// Wave 3, FR-D1: "历史 RUNS 的产物行对 diagram 类同样可查看" — previously
+// this only surfaced ONE artifact per run (the first "doc"-typed one, picked
+// via run.artifacts.find). Now every artifact in run.artifacts gets its own
+// small chip (查看 + 下载, plus 打印/PDF for doc-typed ones only — those
+// export routes are doc-specific). 查看 routes through the same
+// openRunViewer(), which now branches on the response's actual content-type
+// (or a .svg/.png filename) to decide text-vs-image rendering, so this works
+// for diagram artifacts made by the OLD M2 arch-diagram endpoint too — not
+// just new ones from generateDiagram().
+async function loadRuns() {
+  const list = el("runsList"), count = el("runsCount");
+  try {
+    const r = await hzFetch("/api/runs");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    const runs = Array.isArray(data) ? data : (data.runs || []);
+    count.textContent = runs.length ? "(" + runs.length + ")" : "";
+    if (!runs.length) { list.innerHTML = '<div class="runs-empty">还没有历史记录，运行一次 Pipeline 试试</div>'; return; }
+    list.innerHTML = "";
+    runs.forEach((run) => {
+      const time = run.started_at || run.created_at || run.timestamp || run.time || "";
+      const idea = run.idea_text || run.idea || run.goal || run.title || "(无标题)";
+      const status = run.status || run.state || "";
+      const artifacts = Array.isArray(run.artifacts) ? run.artifacts : [];
+      const rowTitle = idea + (artifacts.length ? " · " + artifacts.length + " 个产物" : "");
+      const row = document.createElement("div");
+      row.className = "run-row";
+      row.innerHTML =
+        '<span class="t">' + escapeHtml(String(time).replace("T", " ").slice(0, 16)) + '</span>' +
+        '<span class="idea" title="' + escapeHtml(rowTitle) + '">' + escapeHtml(idea) + '</span>' +
+        '<span class="st">' + escapeHtml(String(status)) + '</span>' +
+        '<span class="act"></span>';
+      const act = row.querySelector(".act");
+      if (artifacts.length === 0) {
+        const none = document.createElement("span");
+        none.className = "run-artifact-none";
+        none.textContent = "无产物";
+        act.appendChild(none);
+      } else {
+        artifacts.forEach((a) => {
+          if (!a || a.id == null) return;
+          const isDoc = a.type === "doc";
+          const chip = document.createElement("span");
+          chip.className = "run-artifact-chip";
+
+          const typeTag = document.createElement("span");
+          typeTag.className = "run-artifact-type";
+          typeTag.textContent = a.type ? "[" + a.type + "]" : "";
+          chip.appendChild(typeTag);
+
+          const viewBtn = document.createElement("button");
+          viewBtn.textContent = "查看";
+          viewBtn.addEventListener("click", () => openRunViewer(a.id, a.filename));
+          chip.appendChild(viewBtn);
+
+          const dlLink = document.createElement("a");
+          dlLink.textContent = "下载";
+          dlLink.href = "/api/artifacts/" + encodeURIComponent(a.id) + "/download";
+          dlLink.setAttribute("download", "");
+          chip.appendChild(dlLink);
+
+          if (isDoc) {
+            const printLink = document.createElement("a");
+            printLink.textContent = "打印";
+            printLink.href = "/api/artifacts/" + encodeURIComponent(a.id) + "/print";
+            printLink.target = "_blank"; printLink.rel = "noopener";
+            chip.appendChild(printLink);
+
+            const pdfLink = document.createElement("a");
+            pdfLink.textContent = "PDF";
+            pdfLink.href = "/api/artifacts/" + encodeURIComponent(a.id) + "/pdf";
+            pdfLink.target = "_blank"; pdfLink.rel = "noopener";
+            chip.appendChild(pdfLink);
+          }
+          act.appendChild(chip);
+        });
+      }
+      // FR-A6 体验缺口修复: 历史行始终能转化，不再只有 run 刚完成那一刻的
+      // persisted 横幅才有入口——刷新页面也不会永久失去转化机会。三态：
+      // 已转（project_id 非空）渲染「项目 #N」链接；未转且已完成给按钮；
+      // 未完成（running/error）不给按钮，跟横幅版只在 persisted 后才出现一致。
+      if (run.project_id != null) {
+        act.appendChild(makeProjectLink(run.project_id));
+      } else if (status === "done") {
+        const convBtn = document.createElement("button");
+        convBtn.textContent = "转为项目";
+        convBtn.addEventListener("click", () => convertRunRowToProject(run.id, convBtn));
+        act.appendChild(convBtn);
+      }
+      // 反馈 / 校验入口 (Doc E, FR-E2 + FR-E2b)：已完成的 run 无论是否已转项目都能
+      // 触发——刷新页面后 persisted 横幅消失，历史行是它唯一的持久入口。进 modal 后
+      // 再选 user（粘贴真实反馈）/ ai_review（AI 免输入自检）。
+      if (status === "done") {
+        const fbBtn = document.createElement("button");
+        fbBtn.textContent = "反馈 / 校验";
+        fbBtn.addEventListener("click", () => openFeedbackModal(run.id));
+        act.appendChild(fbBtn);
+      }
+      list.appendChild(row);
+    });
+  } catch (e) {
+    list.innerHTML = '<div class="runs-empty">加载历史记录失败（后端可能未就绪）</div>';
+  }
+}
+
+// Branches on the ACTUAL response content-type (falling back to a .svg/.png
+// filename sniff) rather than trusting a passed-in "type" string — this way
+// it works uniformly for doc artifacts, new diagram artifacts (svg/png/
+// animated-svg from generateDiagram), and any pre-existing M2 arch-diagram
+// artifacts, without needing to hardcode every backend type-enum spelling.
+async function openRunViewer(artifactId, filename) {
+  el("runModalTitle").textContent = (filename || "产物") + " · 加载中…";
+  el("runModalBody").innerHTML = "";
+  el("runModalBody").textContent = "加载中…";
+  el("runModalDownload").href = "/api/artifacts/" + encodeURIComponent(artifactId) + "/download";
+  el("runModalOverlay").style.display = "flex";
+  try {
+    const r = await hzFetch("/api/artifacts/" + encodeURIComponent(artifactId));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const ct = r.headers.get("content-type") || "";
+    el("runModalTitle").textContent = filename || ("产物 #" + artifactId);
+    // SVG（含宣传动画 promo_animation / 动态图谱）走 <object>：<img> 是"静态图像
+    // 上下文"，部分浏览器冻结 SVG 内的 CSS @keyframes / SMIL；<object> 给完整文档
+    // 上下文让动画自动播放。PNG 等位图（含海报 _poster.png）仍用 <img>。
+    if (ct.indexOf("svg") >= 0 || /\.svg$/i.test(filename || "")) {
+      const body = el("runModalBody");
+      body.innerHTML = "";
+      const obj = document.createElement("object");
+      obj.type = "image/svg+xml";
+      obj.className = "run-modal-obj";
+      obj.setAttribute("aria-label", filename || "产物");
+      obj.data = "/api/artifacts/" + encodeURIComponent(artifactId);
+      body.appendChild(obj);
+      return;
+    }
+    if (ct.indexOf("image") >= 0 || /\.png$/i.test(filename || "")) {
+      const body = el("runModalBody");
+      body.innerHTML = "";
+      const img = document.createElement("img");
+      img.className = "run-modal-img";
+      img.src = "/api/artifacts/" + encodeURIComponent(artifactId);
+      img.alt = filename || "图谱";
+      body.appendChild(img);
+      return;
+    }
+    let text;
+    if (ct.indexOf("json") >= 0) {
+      const j = await r.json();
+      text = j.content ?? j.text ?? j.body ?? JSON.stringify(j, null, 2);
+    } else {
+      text = await r.text();
+    }
+    renderMarkdownLite(el("runModalBody"), text);
+  } catch (e) {
+    el("runModalTitle").textContent = filename || "产物";
+    el("runModalBody").textContent = "加载失败：" + e.message;
+  }
+}
+function closeRunViewer() { el("runModalOverlay").style.display = "none"; }
+
+// ── Lightweight markdown renderer (M3): headings/lists/code/mermaid only.
+// Deliberately not a full markdown lib — this is a viewer for our own
+// generated documents, not user-facing arbitrary markdown. Mermaid blocks
+// degrade to a plain code block on parse failure (never blank/error — Doc B AC).
+function renderMarkdownLite(container, text) {
+  container.innerHTML = "";
+  const lines = String(text == null ? "" : text).split("\n");
+  let i = 0;
+  let listEl = null;
+  function closeList() { listEl = null; }
+  while (i < lines.length) {
+    const line = lines[i];
+    const fence = line.match(/^```\s*([a-zA-Z0-9_-]*)\s*$/);
+    if (fence) {
+      closeList();
+      const lang = (fence[1] || "").toLowerCase();
+      const body = [];
+      i++;
+      while (i < lines.length && !/^```\s*$/.test(lines[i])) { body.push(lines[i]); i++; }
+      i++; // skip the closing fence (or run past EOF if unterminated — best effort)
+      const code = body.join("\n");
+      if (lang === "mermaid") renderMermaidBlock(container, code);
+      else {
+        const pre = document.createElement("pre");
+        pre.className = "md-code";
+        const codeEl = document.createElement("code");
+        codeEl.textContent = code;
+        pre.appendChild(codeEl);
+        container.appendChild(pre);
+      }
+      continue;
+    }
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    if (h) {
+      closeList();
+      const level = Math.min(h[1].length, 3);
+      const hEl = document.createElement("div");
+      hEl.className = "md-h" + level;
+      hEl.textContent = h[2];
+      container.appendChild(hEl);
+      i++; continue;
+    }
+    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    const ul = !ol && line.match(/^\s*[-*]\s+(.*)$/);
+    if (ol || ul) {
+      const tag = ol ? "ol" : "ul";
+      if (!listEl || listEl.tagName.toLowerCase() !== tag) {
+        listEl = document.createElement(tag);
+        listEl.className = "md-list";
+        container.appendChild(listEl);
+      }
+      const li = document.createElement("li");
+      li.textContent = ol ? ol[1] : ul[1];
+      listEl.appendChild(li);
+      i++; continue;
+    }
+    if (line.trim() === "") { closeList(); i++; continue; }
+    if (line.trim() === "---" || line.trim() === "***") { closeList(); container.appendChild(document.createElement("hr")).className = "md-rule"; i++; continue; }
+    closeList();
+    const p = document.createElement("div");
+    p.className = "md-p";
+    p.textContent = line;
+    container.appendChild(p);
+    i++;
+  }
+}
+
+let mermaidSeq = 0;
+function renderMermaidBlock(container, code) {
+  const wrap = document.createElement("div");
+  wrap.className = "md-mermaid";
+  container.appendChild(wrap);
+  if (!window.mermaid || !code.trim()) { showMermaidFallback(wrap, code); return; }
+  const id = "mmd-" + (++mermaidSeq) + "-" + Date.now();
+  try {
+    const result = window.mermaid.render(id, code);
+    // mermaid v10+ returns a Promise<{svg}>; guard defensively in case a
+    // differently-built bundle returns synchronously or via callback.
+    // innerHTML sink 安全性（P2-1）：out.svg 是 mermaid 在 securityLevel
+    // "strict" 下生成的——label 文本已被 sanitize、click 绑定被禁——这是该
+    // sink 能安全用 innerHTML 的前提（见 applyMermaidTheme 的 initialize）。
+    if (result && typeof result.then === "function") {
+      result.then((out) => { wrap.innerHTML = out.svg; }).catch(() => showMermaidFallback(wrap, code));
+    } else if (result && result.svg) {
+      wrap.innerHTML = result.svg;
+    } else {
+      showMermaidFallback(wrap, code);
+    }
+  } catch (e) {
+    showMermaidFallback(wrap, code);
+  }
+}
+function showMermaidFallback(wrap, code) {
+  wrap.innerHTML = "";
+  wrap.className = "md-mermaid md-mermaid-fallback";
+  const pre = document.createElement("pre");
+  pre.className = "md-code";
+  const codeEl = document.createElement("code");
+  codeEl.textContent = code;
+  pre.appendChild(codeEl);
+  wrap.appendChild(pre);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+
+// ── 轻量 toast（Doc E, FR-E2 的 error/400/403 提示统一走这里；比 alert 不打断，
+// 也和控制台的 toast 观感一致）──────────────────────────────────────────────
+let hzToastTimer = null;
+function showToast(msg) {
+  let t = el("hzToast");
+  if (!t) { t = document.createElement("div"); t.id = "hzToast"; t.className = "hz-toast"; document.body.appendChild(t); }
+  t.textContent = msg;
+  // reflow so re-triggering while visible replays the fade-in
+  void t.offsetWidth;
+  t.classList.add("show");
+  if (hzToastTimer) clearTimeout(hzToastTimer);
+  hzToastTimer = setTimeout(() => { t.classList.remove("show"); }, 3200);
+}
+
+// ── 反馈 / 校验 (Doc E, FR-E2 + FR-E2b) ─────────────────────────────────────
+// POST /api/runs/{run_id}/feedback，body 二选一（一个入口进 modal 再选模式）：
+//   {mode:"user", feedback_text} —— 粘贴真实用户反馈（默认，现有流程）
+//   {mode:"ai_review"}           —— AI 免输入，按 需求一致性/完整性/可行性/体验风险
+//                                    四维对该 run 产出对抗自检；报告头标注「非用户反馈」
+// → SSE：status{text} / content{delta} / done{artifact_id,filename,version} / error{message}
+//   400=空文本(user)/invalid_mode · 403=非 Admin/Engineer/Reviewer · 404=跨租户
+//   —— 均以 toast 兜底，不崩。两模式共用下方 stream/done 展示区。
+let fbRunId = null;
+let fbBusy = false;
+let fbMode = "user"; // "user" | "ai_review"
+
+// 段位钮切换：流式进行中禁切（fbBusy 守卫）；切模式清空上一模式的流式/结果区。
+function setFbMode(mode) {
+  if (fbBusy) return;
+  fbMode = mode;
+  el("fbModeUser").classList.toggle("on", mode === "user");
+  el("fbModeAi").classList.toggle("on", mode === "ai_review");
+  el("fbUserPane").style.display = mode === "user" ? "" : "none";
+  el("fbAiPane").style.display = mode === "ai_review" ? "" : "none";
+  el("fbStream").style.display = "none"; el("fbStatus").textContent = ""; el("fbContent").textContent = "";
+  el("fbDone").style.display = "none"; el("fbDone").innerHTML = "";
+  if (mode === "user") setTimeout(() => el("fbInput").focus(), 0);
+}
+
+function openFeedbackModal(runId) {
+  if (runId == null) { showToast("缺少 run_id，无法发起反馈 / 校验"); return; }
+  fbRunId = runId;
+  el("fbModalTitle").textContent = "反馈 / 校验 · Run #" + runId;
+  el("fbInput").value = ""; el("fbInput").disabled = false;
+  el("fbSubmit").disabled = false; el("fbSubmit").textContent = "开始分析";
+  el("fbReviewSubmit").disabled = false; el("fbReviewSubmit").textContent = "开始校验";
+  el("fbModeUser").disabled = false; el("fbModeAi").disabled = false;
+  // 每次打开重置到 user 模式（默认），并清空流式/结果区
+  fbMode = "user";
+  el("fbModeUser").classList.add("on"); el("fbModeAi").classList.remove("on");
+  el("fbUserPane").style.display = ""; el("fbAiPane").style.display = "none";
+  el("fbStream").style.display = "none"; el("fbStatus").textContent = ""; el("fbContent").textContent = "";
+  el("fbDone").style.display = "none"; el("fbDone").innerHTML = "";
+  el("feedbackOverlay").style.display = "flex";
+  setTimeout(() => el("fbInput").focus(), 0);
+}
+function closeFeedbackModal() { el("feedbackOverlay").style.display = "none"; }
+
+function fbRenderDone(ev) {
+  const done = el("fbDone");
+  done.style.display = "flex"; done.innerHTML = "";
+  // 文件名优先判 AI 校验（AI校验报告_vN.md），兜底看当前模式——标签不混淆两种来源。
+  const isAi = /AI校验|ai[_-]?review/i.test(ev.filename || "") || fbMode === "ai_review";
+  const version = ev.version != null ? " v" + ev.version : "";
+  const label = document.createElement("span");
+  label.className = "fb-done-label";
+  label.innerHTML = "✓ " + (isAi ? "AI 校验报告" : "反馈分析") + "已生成 <b>" + escapeHtml((ev.filename || (isAi ? "AI校验报告" : "反馈分析")) + version) + "</b>";
+  done.appendChild(label);
+  const acts = document.createElement("div");
+  acts.className = "fb-done-actions";
+  if (ev.artifact_id != null) {
+    const dl = document.createElement("a");
+    dl.className = "fb-done-btn";
+    dl.textContent = "下载";
+    dl.href = "/api/artifacts/" + encodeURIComponent(ev.artifact_id) + "/download";
+    dl.setAttribute("download", "");
+    acts.appendChild(dl);
+
+    const view = document.createElement("button");
+    view.className = "fb-done-btn secondary";
+    view.textContent = "查看完整";
+    // 复用既有产物查看器（openRunViewer 按 content-type/后缀分流——feedback_report
+    // 是 .md 文档 → 走 renderMarkdownLite）；先关反馈 modal 再开查看器，避免两层叠置。
+    view.addEventListener("click", () => { closeFeedbackModal(); openRunViewer(ev.artifact_id, ev.filename); });
+    acts.appendChild(view);
+  }
+  done.appendChild(acts);
+}
+
+// 提交入口按模式分流后走同一 streamFeedback：user 需非空文本校验，ai_review 免输入。
+function submitFeedback() {
+  if (fbBusy) return;
+  const text = el("fbInput").value.trim();
+  if (!text) { el("fbInput").focus(); showToast("请先粘贴用户反馈文本"); return; }
+  streamFeedback({ mode: "user", feedback_text: text });
+}
+function submitAiReview() {
+  if (fbBusy) return;
+  streamFeedback({ mode: "ai_review" });
+}
+
+async function streamFeedback(body) {
+  if (fbBusy) return; // 提交中禁重复
+  if (fbRunId == null) { showToast("缺少 run_id，无法发起反馈 / 校验"); return; }
+  const isAi = body.mode === "ai_review";
+  const what = isAi ? "AI 校验" : "反馈分析";
+  const activeBtn = isAi ? el("fbReviewSubmit") : el("fbSubmit");
+  fbBusy = true;
+  el("fbSubmit").disabled = true; el("fbReviewSubmit").disabled = true;
+  el("fbModeUser").disabled = true; el("fbModeAi").disabled = true;
+  el("fbInput").disabled = true;
+  activeBtn.textContent = isAi ? "校验中…" : "分析中…";
+  el("fbStream").style.display = "block";
+  el("fbStatus").textContent = ""; el("fbContent").textContent = "";
+  el("fbDone").style.display = "none"; el("fbDone").innerHTML = "";
+  let contentBuf = "";
+  try {
+    const resp = await hzFetch("/api/runs/" + encodeURIComponent(fbRunId) + "/feedback", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+    });
+    if (resp.status === 400) { showToast(isAi ? "校验请求无效（invalid_mode）" : "反馈文本为空或格式不正确"); throw new Error("__handled__"); }
+    if (resp.status === 403) { showToast("当前账号无权运行" + what + "（需 Admin/Engineer/Reviewer）"); throw new Error("__handled__"); }
+    if (resp.status === 404) { showToast("找不到该 Run（可能不属于当前租户）"); throw new Error("__handled__"); }
+    if (!resp.ok || !resp.body) { showToast(what + "失败：HTTP " + resp.status); throw new Error("__handled__"); }
+    const reader = resp.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    while (true) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const line = buf.slice(0, idx).trim(); buf = buf.slice(idx + 2);
+        if (!line.startsWith("data:")) continue;
+        let ev; try { ev = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+        if (ev.type === "status") { el("fbStatus").textContent = ev.text || ""; }
+        else if (ev.type === "content") {
+          contentBuf += (ev.delta || "");
+          renderMarkdownLite(el("fbContent"), contentBuf); // md-lite 增量渲染
+          if (el("fbStream").parentElement) el("fbStream").parentElement.scrollTop = el("fbStream").parentElement.scrollHeight;
+        }
+        else if (ev.type === "done") { fbRenderDone(ev); loadRuns(); }
+        else if (ev.type === "error") { showToast(what + "出错：" + (ev.message || "未知错误")); }
+        // 其它/未知事件静默忽略（前向兼容）
+      }
+    }
+  } catch (e) {
+    if (e.message !== "__handled__") showToast(what + "失败：" + e.message);
+  } finally {
+    fbBusy = false;
+    el("fbModeUser").disabled = false; el("fbModeAi").disabled = false;
+    el("fbInput").disabled = false;
+    el("fbSubmit").disabled = false; el("fbSubmit").textContent = "重新分析";
+    el("fbReviewSubmit").disabled = false; el("fbReviewSubmit").textContent = "重新校验";
+  }
+}
+
+// ── Agent 快捷入口 ───────────────────────────────────────────────────
+function goToAgentCreate() {
+  const goal = el("agentGoal").value.trim();
+  if (!goal) { el("agentGoal").focus(); alert("先用一句话描述目的与目标"); return; }
+  window.location.href = "/console/?goal=" + encodeURIComponent(goal);
 }
 
 el("run").addEventListener("click", run);
 el("idea").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") run(); });
-buildCards(); health();
+el("agentGo").addEventListener("click", goToAgentCreate);
+el("agentGoal").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") goToAgentCreate(); });
+el("runModalClose").addEventListener("click", closeRunViewer);
+el("runModalOverlay").addEventListener("click", (e) => { if (e.target.id === "runModalOverlay") closeRunViewer(); });
+el("fbModeUser").addEventListener("click", () => setFbMode("user"));
+el("fbModeAi").addEventListener("click", () => setFbMode("ai_review"));
+el("fbSubmit").addEventListener("click", submitFeedback);
+el("fbReviewSubmit").addEventListener("click", submitAiReview);
+el("fbModalClose").addEventListener("click", closeFeedbackModal);
+el("feedbackOverlay").addEventListener("click", (e) => { if (e.target.id === "feedbackOverlay") closeFeedbackModal(); });
+el("fbInput").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") submitFeedback(); });
+el("themeToggle").addEventListener("click", toggleTheme);
+
+buildCards(); health(); loadRuns(); loadAuthState();
+setTheme(currentTheme()); // sync toggle glyph + mermaid theme with whatever the anti-flash script already applied
 </script>
 </body>
 </html>

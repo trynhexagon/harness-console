@@ -5,3 +5,8 @@ __pycache__/
 .env
 screenshots/
 node_modules/
+
+.git
+data/
+.env.*
+!.env.example

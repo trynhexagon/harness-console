@@ -1,6 +1,6 @@
 // Settings — 体现 Hermes 作为企业 Agent 底座的关键配置面
 
-const { useState: useSV } = React;
+const { useState: useSV, useEffect: useEffectSV } = React;
 
 const SETTINGS_SECTIONS = [
   { id: 'workspace', label: '工作区', desc: '名称、成员、归属' },
@@ -64,49 +64,30 @@ function WorkspaceSection() {
 }
 
 function ModelsSection() {
-  const [models, setModels] = useSV({
-    req: { provider: 'anthropic', model: 'claude-sonnet-4.5', temp: 0.3 },
-    prd: { provider: 'openai', model: 'gpt-4.1', temp: 0.2 },
-    proto: { provider: 'anthropic', model: 'claude-opus-4', temp: 0.5 },
-  });
-  const agents = window.HERMES_AGENTS;
-  const update = (id, key, val) => setModels(prev => ({ ...prev, [id]: { ...prev[id], [key]: val } }));
-  return (
-    <>
-      <h3 className="set-h3">Agent 模型配置</h3>
-      <p className="set-h3-sub">Hermes 模型无关 — 每个 Agent 可独立选择不同 provider 与模型，温度等推理参数也按 Agent 维度控制。</p>
-      {agents.map(a => (
-        <div className="set-card" key={a.id}>
-          <div className="set-card-head">
-            <span className="agent-glyph" style={{ background: a.color }}>{a.code.split('-')[0]}</span>
-            <b>{a.name}</b>
-            <span className="set-tag">{a.code}</span>
-          </div>
-          <div className="set-card-body">
-            <Field label="Provider">
-              <select className="proj-search" style={{ width: 180, appearance: 'auto' }}
-                      value={models[a.id].provider} onChange={(e) => update(a.id, 'provider', e.target.value)}>
-                <option value="anthropic">Anthropic</option>
-                <option value="openai">OpenAI</option>
-                <option value="qwen">通义千问</option>
-                <option value="zhipu">智谱 GLM</option>
-                <option value="local">本地 vLLM</option>
-              </select>
-            </Field>
-            <Field label="模型">
-              <input className="proj-search" style={{ width: 240 }}
-                     value={models[a.id].model} onChange={(e) => update(a.id, 'model', e.target.value)} />
-            </Field>
-            <Field label="Temperature" hint={`${models[a.id].temp}`}>
-              <input type="range" min="0" max="1" step="0.1" value={models[a.id].temp}
-                     onChange={(e) => update(a.id, 'temp', Number(e.target.value))}
-                     style={{ width: 200 }} />
-            </Field>
-          </div>
-        </div>
-      ))}
-    </>
-  );
+  const [health, setHealth] = useSV(null);
+  const [error, setError] = useSV('');
+  useEffectSV(() => {
+    let active = true;
+    hzFetch('/api/health').then(r => { if (!r.ok) throw Error('HTTP ' + r.status); return r.json(); })
+      .then(j => { if (active) setHealth(j); }).catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, []);
+  return <>
+    <h3 className="set-h3">当前模型连接</h3>
+    <p className="set-h3-sub">显示服务端实际配置。修改部署环境配置并重启后生效，密钥不在浏览器中展示。</p>
+    {error && <div className="av-fetch-warn">连接信息加载失败：{error}</div>}
+    {!health ? <p>正在读取模型配置…</p> : <div className="set-card"><div className="set-card-body">
+      {[['Provider', health.provider], ['协议', health.protocol || 'chat-completions'],
+        ['网关地址', health.base_url], ['主模型', health.model], ['规划 / 检查 / 评估', health.planner_model],
+        ['执行', health.executor_model], ['模式', health.fake_mode ? '合成演示 · 未调用模型' : '真实调用模式'],
+        ['凭据状态', health.fake_mode ? '演示模式无需凭据' : health.tenant_key_configured ? '已配置（不代表连接已验证）' : '未配置']].map(([label,value]) =>
+          <Field key={label} label={label}><span style={{overflowWrap:'anywhere'}}>{value || '未配置'}</span></Field>)}
+    </div></div>}
+    <h3 className="set-h3">兼容模型网关</h3>
+    <p className="set-h3-sub">通过 LLM_PROVIDER、LLM_BASE_URL、LLM_MODEL、LLM_API_KEY 接入兼容 Chat Completions 的网关；规划与执行可用 MODEL_PLANNER / MODEL_EXECUTOR 分别覆盖。当前单网关配置，工具调用与多模态需另行适配。</p>
+    <h3 className="set-h3">外部数字员工</h3>
+    <p className="set-h3-sub">DeepSeek Harness 的模型与权限由其运行时管理；Console 展示已登记的五岗定义和同步统计。</p>
+  </>;
 }
 
 function MemorySection() {
@@ -186,19 +167,29 @@ function ToolsSection() {
   );
 }
 
-function RbacSection() {
+// T4: matrix stays the mock 4-column table (启动 Pipeline / 注册 Skill / 修改
+// 记忆 / 查看审计 — a different axis than the real RBAC actions in T5's
+// hzCan table); only the current-role row highlight + identity subtitle are
+// real, sourced from `me`.
+function RbacSection({ me }) {
+  const role = me?.role || 'Admin';
+  const rowCls = (r) => (r === role ? 'set-role-current' : '');
   return (
     <>
       <h3 className="set-h3">权限 & 审计</h3>
-      <p className="set-h3-sub">基于角色的访问控制 (RBAC) + 全量操作审计。所有 Agent 调用、记忆写入、Skill 注册都有可追溯日志。</p>
+      <p className="set-h3-sub">
+        基于角色的访问控制 (RBAC) + 全量操作审计。所有 Agent 调用、记忆写入、Skill 注册都有可追溯日志。
+        <br />
+        当前身份：<b style={{ color: 'var(--ink)' }}>{me?.tenant?.name || '—'}</b> · <b style={{ color: 'var(--ink)' }}>{me?.user?.name || '—'}</b> · <b style={{ color: 'var(--accent)' }}>{role}</b>
+      </p>
       <Field label="角色矩阵">
         <table className="set-table" style={{ marginTop: 0 }}>
           <thead><tr><th>角色</th><th>启动 Pipeline</th><th>注册 Skill</th><th>修改记忆</th><th>查看审计</th></tr></thead>
           <tbody>
-            <tr><td><b>Admin</b></td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
-            <tr><td><b>Engineer</b></td><td>✓</td><td>✓</td><td>L0/L1</td><td>—</td></tr>
-            <tr><td><b>Reviewer</b></td><td>✓</td><td>—</td><td>—</td><td>✓</td></tr>
-            <tr><td><b>Viewer</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+            <tr className={rowCls('Admin')}><td><b>Admin</b></td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+            <tr className={rowCls('Engineer')}><td><b>Engineer</b></td><td>✓</td><td>✓</td><td>L0/L1</td><td>—</td></tr>
+            <tr className={rowCls('Reviewer')}><td><b>Reviewer</b></td><td>✓</td><td>—</td><td>—</td><td>✓</td></tr>
+            <tr className={rowCls('Viewer')}><td><b>Viewer</b></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
           </tbody>
         </table>
       </Field>
@@ -220,32 +211,66 @@ function RbacSection() {
   );
 }
 
+// T4: real GET /api/usage — replaces the previous mock ¥ spend/budget numbers.
+// Budget/cost tracking isn't implemented yet (Doc B scopes real billing out of
+// this iteration), so the old "¥8,742 / ¥15,000 预算" progress bar is gone
+// rather than kept as a now-fabricated number next to real ones.
 function QuotaSection() {
+  const [usage, setUsage] = useSV(null);
+  const [error, setError] = useSV(null);
+  const [loaded, setLoaded] = useSV(false);
+
+  useEffectSV(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const resp = await hzFetch('/api/usage');
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const j = await resp.json();
+        if (alive) { setUsage(j); setError(null); }
+      } catch (e) {
+        if (alive) setError(e?.message || '网络错误');
+      } finally {
+        if (alive) setLoaded(true);
+      }
+    })();
+    return () => { alive = false; };
+  }, []);
+
+  const totals = (usage && usage.totals) || {};
   return (
     <>
       <h3 className="set-h3">配额 & 成本</h3>
-      <p className="set-h3-sub">为每个 Agent 设定调用与 token 预算，防止意外突增。超额可降级到便宜模型。</p>
-      <div className="set-quota-grid">
-        <div className="set-quota-card">
-          <div className="set-quota-label">本月已花费</div>
-          <div className="set-quota-val">¥ 8,742</div>
-          <div className="set-quota-bar"><i style={{ width: '58%' }} /></div>
-          <div className="set-quota-sub">预算 ¥ 15,000 · 58%</div>
+      <p className="set-h3-sub">{(usage && usage.note) || '本月使用量估算 — 精确计费与预算控制待接入。'}</p>
+      {error && <div className="av-fetch-warn">加载用量数据失败：{error}（后端可能未就绪，可稍后刷新重试）</div>}
+      {!loaded ? (
+        <div className="mk-empty">加载中…</div>
+      ) : (
+        <div className="set-quota-grid">
+          <div className="set-quota-card">
+            <div className="set-quota-label">预估 Tokens</div>
+            <div className="set-quota-val">{totals.tokens_est != null ? totals.tokens_est.toLocaleString() : '—'}</div>
+            <div className="set-quota-sub">{usage?.month || ''} · 估算值</div>
+          </div>
+          <div className="set-quota-card">
+            <div className="set-quota-label">Runs</div>
+            <div className="set-quota-val">{totals.runs ?? '—'}</div>
+            <div className="set-quota-sub">Pipeline 运行次数</div>
+          </div>
+          <div className="set-quota-card">
+            <div className="set-quota-label">Agent 创建</div>
+            <div className="set-quota-val">{totals.creations ?? '—'}</div>
+            <div className="set-quota-sub">creations</div>
+          </div>
+          <div className="set-quota-card">
+            <div className="set-quota-label">架构图</div>
+            <div className="set-quota-val">{totals.diagrams ?? '—'}</div>
+            <div className="set-quota-sub">diagrams</div>
+          </div>
         </div>
-        <div className="set-quota-card">
-          <div className="set-quota-label">Token 用量</div>
-          <div className="set-quota-val">42.8M</div>
-          <div className="set-quota-bar"><i style={{ width: '71%' }} /></div>
-          <div className="set-quota-sub">月度上限 60M · 71%</div>
-        </div>
-        <div className="set-quota-card">
-          <div className="set-quota-label">最贵 Agent</div>
-          <div className="set-quota-val">原型 Agent</div>
-          <div className="set-quota-sub">¥ 4,210 · 占 48%</div>
-        </div>
-      </div>
-      <Field label="月度预算 (CNY)">
-        <input className="proj-search" style={{ width: 160 }} defaultValue="15000" />
+      )}
+      <Field label="月度预算" hint="精确计费与预算控制待接入">
+        <span style={{ color: 'var(--ink-3)', fontSize: 12.5 }}>未配置预算</span>
       </Field>
       <Field label="超预算行为">
         <div className="proj-filter-group">
@@ -325,15 +350,15 @@ function ComplianceSection() {
   );
 }
 
-function SettingsView() {
+function SettingsView({ me }) {
   const [section, setSection] = useSV('models');
 
   const sectionContent = {
     workspace: <WorkspaceSection />,
-    models: <ModelsSection />,
+    models: <ModelsSection key={String(me?.tenant?.id) + String(me?.authenticated)} />,
     memory: <MemorySection />,
     tools: <ToolsSection />,
-    rbac: <RbacSection />,
+    rbac: <RbacSection me={me} />,
     quota: <QuotaSection />,
     deploy: <DeploySection />,
     compliance: <ComplianceSection />,
@@ -344,7 +369,7 @@ function SettingsView() {
       <div className="proj-head">
         <div className="proj-head-l">
           <h1>Settings</h1>
-          <p>工作区级配置。Hermes 作为企业 Agent 底座的所有能力 — 模型、记忆、工具、权限、配额、合规 — 都在这里集中管理。</p>
+          <p>模型连接读取实际服务端配置；权限与审计按当前身份展示。其余配置页为设计预览，交互不会保存到服务端。</p>
         </div>
       </div>
       <div className="set-shell">

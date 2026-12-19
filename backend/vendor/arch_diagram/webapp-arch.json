@@ -1,0 +1,53 @@
+{
+  "title": "Web Application Architecture",
+  "subtitle": "Client to Gateway to Services (K8s) to Data",
+  "style": "clean-light",
+  "layers": [
+    {
+      "id": "l1",
+      "label": "Client",
+      "nodes": [
+        {"id": "n_web", "label": "Web App"},
+        {"id": "n_mobile", "label": "Mobile App"}
+      ]
+    },
+    {
+      "id": "l2",
+      "label": "Gateway",
+      "nodes": [
+        {"id": "n_gw", "label": "API Gateway"},
+        {"id": "n_auth", "label": "Auth"}
+      ]
+    },
+    {
+      "id": "l3",
+      "label": "Services",
+      "nodes": [
+        {"id": "n_user", "label": "User Svc"},
+        {"id": "n_order", "label": "Order Svc"},
+        {"id": "n_payment", "label": "Payment Svc"}
+      ]
+    },
+    {
+      "id": "l4",
+      "label": "Data",
+      "nodes": [
+        {"id": "n_pg", "label": "PostgreSQL"},
+        {"id": "n_redis", "label": "Redis"},
+        {"id": "n_obj", "label": "Object Storage"}
+      ]
+    }
+  ],
+  "groups": [
+    {"label": "K8s Cluster", "layer": "l3", "members": ["n_user", "n_order", "n_payment"]}
+  ],
+  "edges": [
+    {"from": "n_web", "to": "n_gw", "kind": "flow", "animated": true},
+    {"from": "n_mobile", "to": "n_gw", "kind": "flow", "animated": true},
+    {"from": "n_gw", "to": "K8s Cluster", "kind": "flow", "animated": true},
+    {"from": "n_gw", "to": "n_auth", "kind": "dep"},
+    {"from": "K8s Cluster", "to": "n_pg", "kind": "flow"},
+    {"from": "K8s Cluster", "to": "n_redis", "kind": "flow"},
+    {"from": "K8s Cluster", "to": "n_obj", "kind": "flow"}
+  ]
+}

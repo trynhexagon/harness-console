@@ -1,143 +1,134 @@
 # Hermes Console
 
-> An operator console for orchestrating multi-agent systems — the control surface for a personal/enterprise **Agent OS**.
->
-> Two modes: **(1)** a zero-build static console UI (React 18, mock data — the design showcase); **(2)** a **live backend** (FastAPI + **DeepSeek v4 pro**, `docker compose up`) that runs a real 需求分析 → PRD → 原型 pipeline, streamed token-by-token.
+**凤凰科技 · 多 Agent 工作台** — 管理 Agent 定义、Skill、项目、运行记录与产物。支持 DeepSeek 和可配置的 Chat Completions 模型网关。
 
-[中文](#中文说明) · [English](#english)
+[English](#english) · [更新记录](CHANGELOG.md) · [部署说明](#部署与模型配置)
 
----
+![Agent 团队：全宽工作台与五岗数字员工](screenshots/agents.png)
 
-![Projects / Console dashboard](screenshots/projects.png)
+## 0.7 带来了什么
 
-<table>
-<tr>
-<td width="50%"><img src="screenshots/skill-library.png" alt="Skill Library" /></td>
-<td width="50%"><img src="screenshots/settings.png" alt="Settings" /></td>
-</tr>
-<tr>
-<td align="center"><em>Skill Library — 版本 / 状态 / 调用观测 / 记忆写入</em></td>
-<td align="center"><em>Settings — 逐 Agent 模型路由 / 记忆 / 工具 / 配额</em></td>
-</tr>
-</table>
+- **Agent 团队**：自适应全宽布局；团队成员与创建面板分列；五岗、内置、自建分类和名称/编号/能力搜索。
+- **五岗数字员工**：租赁报价、起租合规、变更稽核、套表调平、经营分析。展示登记定义、能力文件与同步统计；执行发生在另行接入的 DeepSeek Harness，创建定义不等于部署运行时。
+- **模型网关**：保留原有 DeepSeek 配置；增加 `LLM_PROVIDER / LLM_BASE_URL / LLM_MODEL / LLM_API_KEY`，规划和执行模型默认跟随主模型。兼容范围是流式 Chat Completions，网关仍需逐一联调。
+- **统计来源**：演示预置、实测派工、其他来源分开计数；缺失或损坏的五岗快照显示“待同步”，不能解释为零调用。
+- **部署边界**：默认仅监听本机；提供必须登录模式与交互式管理员密码初始化，用于受控部署。
 
----
+本仓已经包含 FastAPI 后端和 SQLite 持久化，**不再是仅有 mock 数据的前端原型**。前端仍使用 React 18 + 浏览器 Babel，无 npm 构建步骤。
 
-## 🔴 Live 模式：真实 DeepSeek 流水线（Docker）
+## 工作流与视图
 
-上面几张是控制台**原型**(mock 数据)。仓库里还有一个**真实后端**——一句话产品想法进去,**需求分析 → PRD → 原型**三步逐级跑,每步都是对 **DeepSeek v4 pro** 的真实调用,SSE 逐字流式返回(含推理模型的「思考中」)。
-
-![Live pipeline — real DeepSeek v4 pro](screenshots/live-pipeline.png)
-
-```bash
-cp .env.example .env          # 填入你的 DEEPSEEK_API_KEY
-docker compose up             # → http://localhost:8000  (真实流水线)
-                              #   完整控制台原型在 http://localhost:8000/console/
-```
-
-不装 Docker 也能跑:`pip install -r backend/requirements.txt && uvicorn backend.app:app`(需 `DEEPSEEK_API_KEY` 环境变量)。后端只有三个文件:`backend/app.py`(FastAPI + SSE)、`backend/deepseek_client.py`(流式客户端,含 reasoning_content)、`backend/pipeline.py`(三段 prompt)。
-
----
-
-## 中文说明
-
-**Hermes Console** 是一个**多 Agent 编排控制台的前端原型**，探索"个人 / 企业级 **Agent OS** 的操作台"应该长什么样：项目怎么跑、Skill 怎么被观测、模型怎么按 Agent 路由、记忆怎么分层、Token 成本怎么管。
-
-### 为什么做这个
-
-我自己长期运行一套 **7×24 的多 Agent 运行时**（多通道 Agent 编排 + 数十个 bundled skills + 跨引擎 Memory/Skill 协议）。跑久了就有一个很实际的问题：**一堆 Agent 在后台干活，你需要一个"操作台"去看它们在做什么、Skill 表现如何、成本花在哪、记忆怎么沉淀。** 这个仓库就是那个操作台的**设计探索与交互原型** —— 后端运行时是真实存在的，这里是它的 UI 概念层。
-
-所以它不是一个"玩具 Demo"，而是**"以 Agent-native 方式思考一个系统该如何被操作"**的产物。
-
-### 功能预览（4 视图）
-
-| 视图 | 内容 |
+| 入口 | 内容 |
 |---|---|
-| **Projects** | 项目即 Pipeline（需求分析 → PRD → 原型）；进度、Skill 调用量、负责 Agent、状态机（运行中 / 排队 / 暂停 / 失败） |
-| **Skill Library** | 跨 Agent 的能力目录：版本与状态徽章（STABLE / BETA / 实验）、调用次数与成功率、p95 延迟、近 12 周成长曲线、I/O Schema、依赖工具、L0→L1→L3 记忆写入日志 |
-| **Settings** | 工作区级配置：**逐 Agent 模型路由**（provider / 模型 / 温度）、多层记忆策略（容量 / TTL / 淘汰）、工具 & MCP、权限 & 审计（RBAC）、配额 & 成本、私有化部署、数据合规 |
-| **Tweaks Panel** | 推理参数调参与实时预览 |
+| `/` | Live Pipeline：需求 → PRD → 原型描述 → 宣传方案，人工触发反馈分析 |
+| `/console/?view=agents` | Agent 创建、登记、删除、能力文件与五岗统计 |
+| `/console/?view=projects` | 项目与流水线产物 |
+| `/console/?view=library` | 版本化 Skill、调用统计、演示/实测来源 |
+| `/console/?view=console` | 运行时间线、产物、审计、用量 |
+| `/console/?view=settings` | 当前模型与网关配置（只读）、权限与审计；其他配置页仍为设计预览 |
+| `/console/?view=market` | 发布目录和开通流程；支付仍为桩实现 |
 
-### 它展示了什么（设计取舍）
+![运行监控](screenshots/console.png)
+![Skill Library](screenshots/skill-library.png)
 
-- **模型无关的 Agent 编排**：每个 Agent 独立选 provider / 模型 / 推理参数，天然支持跨模型路由与 Token 成本控制
-- **Skill 作为一等公民**：版本化、可观测（成功率 / 延迟 / 调用量）、可沉淀（高频 Skill 写入长期记忆）
-- **分层记忆（L0 / L1 / L3）**：把"短期上下文 → 会话记忆 → 长期沉淀"做成可见的产品概念
-- **面向真实运营**：配额、成本看板、审计、合规、私有化部署 —— 不是 Demo 心态，是"要被真人天天用"的心态
+以上均为真实界面配合全合成数据的截图。截图中的调用量是演示预置，实测为 0；未连接客户系统、未调用付费模型、未包含客户输入或组织资料。
 
-### 技术栈
-
-- **React 18 + ReactDOM 18**（通过 [unpkg](https://unpkg.com) CDN，SRI 校验）
-- **Babel standalone**（浏览器端 JSX 即时编译，**仅适合原型**，不要用于生产）
-- **纯 CSS**（~40KB，无 Tailwind / SCSS / CSS-in-JS）
-- **零 npm 依赖、零构建步骤**
-
-### 本地预览
-
-Babel CDN 在 `file://` 下会因 integrity 校验失败，**请起一个本地 http server**：
+## 部署与模型配置
 
 ```bash
 git clone https://github.com/trynhexagon/hermes-console.git
 cd hermes-console
-python3 -m http.server 8000
-# 浏览器打开 http://localhost:8000/prototype/
+cp .env.example .env
+chmod 600 .env
+# 在 .env 填入自己的模型配置
+docker compose up --build -d
+# Live: http://localhost:8000/
+# Console: http://localhost:8000/console/?view=agents
 ```
 
-### 项目结构
+### DeepSeek
 
-```
-hermes-console/
-├── README.md
-├── LICENSE                       Apache License 2.0
-├── screenshots/                  README 配图
-└── prototype/
-    ├── index.html                入口（引用 React/Babel CDN）
-    ├── style.css                 全部样式（~40KB）
-    ├── data.js                   Mock 数据
-    ├── app.jsx                   App 主壳 + 路由
-    ├── components.jsx            通用组件
-    ├── projects-view.jsx         项目视图
-    ├── skill-library.jsx         Skill 库视图
-    ├── settings-view.jsx         设置视图
-    └── tweaks-panel.jsx          调参面板
+```dotenv
+DEEPSEEK_API_KEY=填写自己的密钥
+DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+DEEPSEEK_MODEL=deepseek-v4-pro
 ```
 
-### 状态与定位
+模型名称与接口以 [DeepSeek 官方文档](https://api-docs.deepseek.com/) 为准。切换模型后，`/api/health` 和 Agent 页显示实际配置。
 
-- **阶段**：交互原型（UI-only，纯 mock 数据，无后端）
-- **定位**：Agent OS 操作台的**设计参考 + 二次开发起点**
-- **License**：Apache 2.0 — 详见 [LICENSE](LICENSE)
+### 其他兼容网关
 
----
+```dotenv
+LLM_PROVIDER=compatible
+LLM_BASE_URL=https://your-gateway.example/v1
+LLM_MODEL=your-model-id
+LLM_API_KEY=填写该网关的密钥
+# 可选的角色模型覆盖；不填则均跟随 LLM_MODEL
+# MODEL_PLANNER=planner-model-id
+# MODEL_EXECUTOR=executor-model-id
+```
+
+选择任何非空通用 `LLM_*` 配置后，凭据只从 `LLM_API_KEY__<SLUG>` → `LLM_API_KEY` 解析，不会把旧 DeepSeek key 发给新网关。旧模式使用 `DEEPSEEK_API_KEY__<SLUG>` → `DEEPSEEK_API_KEY`。租户 slug 转为大写并将 `-` 替换为 `_`。
+
+当前适配单个网关端点；角色可指定该网关下的不同模型，尚不支持一次运行跨多个 provider 端点。已覆盖文本和可选 `reasoning_content` / `reasoning` 流；工具调用、多模态、Responses API 不在本版协议范围。
+
+### 全合成五岗展示
+
+只在独立的演示数据目录启用：
+
+```dotenv
+HERMES_FAKE_LLM=1
+HERMES_DEMO_FIVE=1
+```
+
+启动后登记五个合成定义、样例 Skill 和明确标注 `seed` 的调用快照。不会启动 DeepSeek Harness、安装插件或执行真实账单任务。真实接入由外部受控同步器写入 `data/dsh-five-counts.json`：
+
+```json
+{"version":1,"tenant":1,"days":{"2026-01-01":{"de01-tower-rent-quote":{"seed":3,"live":0,"other":0}}}}
+```
+
+只接收白名单五岗 slug 的按日汇总，不接收原始客户事件。当前映射限定默认组织，不宣称可自动发现任意外部 Agent。组织归属为凤凰科技，五岗是能力分类。
+
+### 受控远程访问
+
+可部署在其他 Docker 主机。默认 `HERMES_BIND_HOST=127.0.0.1`；通过 TLS 反向代理和访问控制提供远程入口。首次启动后，在容器中交互设置默认组织管理员密码：
+
+```bash
+docker compose exec hermes python -m backend.admin_setup
+```
+
+随后在 `.env` 设置 `HERMES_REQUIRE_AUTH=1` 并重建容器：
+
+```bash
+docker compose up -d --force-recreate
+```
+
+登录组织 `fenghuang-tech`、用户 `owner`。必须登录模式下，缺失、无效或过期 token 返回 401；新增组织仅允许默认组织的已认证 Admin，匿名注册被拒绝。不要将免登录演示模式直接暴露到公网。当前仍有七天 token、无吊销/刷新、单进程 SQLite 等限制，本版不是完整的企业公网多租户服务。
+
+## 验证
+
+```bash
+docker compose exec hermes python -m unittest backend.tests.console_v07_check -v
+docker compose exec -e HERMES_DEMO_FIVE=0 -e HERMES_REQUIRE_AUTH=0 hermes python backend/tests/tenant_isolation_check.py
+docker compose exec -e HERMES_DEMO_FIVE=0 -e HERMES_REQUIRE_AUTH=0 hermes python backend/tests/skill_stats_check.py
+```
+
+新回归使用模拟 HTTP 网关和隔离数据库，检查凭据族隔离、文本/推理 SSE、流式错误、认证及合成五岗。协议测试不等于某个远端模型的实测通过。
+
+## 项目结构
+
+```text
+backend/       FastAPI、SQLite、Agent/Skill/项目/市场/监控、产物渲染
+prototype/     React 控制台与本地固定版本 vendor 资源
+screenshots/   全合成数据的产品截图
+```
+
+`.env`、`data/`、业务输入、数据库和运行产物不入库。独立 Agent Service 实验分支未在本版合并，避免把另一条线的实现或验收混作本版能力。
 
 ## English
 
-**Hermes Console** is a front-end prototype of an **operator console for multi-agent systems** — the control surface for a personal / enterprise **Agent OS**: how projects run as pipelines, how skills are observed, how models are routed per-agent, how memory is tiered, how token cost is managed.
+Hermes Console is Phoenix Technology's multi-agent workbench, with a FastAPI backend and SQLite persistence. Version 0.7 adds a responsive Agent workspace, search and category filters, five externally executed digital-worker definitions, and configurable Chat Completions gateways.
 
-### Why it exists
+The screenshots use synthetic definitions and explicitly seeded counts. Registering an Agent does not deploy a runtime. Gateway protocol tests use mocked HTTP; individual providers require integration testing. Remote deployment requires strict authentication, administrator setup, a TLS reverse proxy and access control. This remains a single-process workbench, with experimental market/payment features.
 
-I run a self-built, **always-on (7×24) multi-agent runtime** — multi-channel agent orchestration, dozens of bundled skills, cross-engine memory/skill protocols. Running it at length surfaces a real need: **when many agents work in the background, you need an operator console to see what they're doing, how skills perform, where cost goes, and how memory accrues.** This repo is the **design exploration and interaction prototype** for that console — the backend runtime is real; this is its UI concept layer.
-
-### Views
-
-- **Projects** — projects as pipelines (Requirement → PRD → Prototype); progress, skill-call volume, owning agent, state machine
-- **Skill Library** — cross-agent capability catalog: versioned status badges, call counts & success rate, p95 latency, 12-week growth curve, I/O schema, dependencies, L0→L1→L3 memory-write log
-- **Settings** — workspace config: per-agent model routing, tiered memory, tools & MCP, RBAC & audit, quota & cost, private deployment, data compliance
-- **Tweaks Panel** — inference parameter tuning with live preview
-
-### Stack
-
-React 18 + Babel standalone via CDN · pure CSS · no npm · no build step.
-
-### Run locally
-
-```bash
-git clone https://github.com/trynhexagon/hermes-console.git
-cd hermes-console
-python3 -m http.server 8000
-# Open http://localhost:8000/prototype/
-```
-
-### Status
-
-Interaction prototype (UI-only, mock data, no backend) — a design reference and starting point for an Agent OS operator console. Licensed under [Apache License 2.0](LICENSE).
+Licensed under [Apache 2.0](LICENSE).
