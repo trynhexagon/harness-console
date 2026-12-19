@@ -124,7 +124,7 @@ button { font-family: inherit; }
   border-radius: 2px;
 }
 .nav-btn svg { width: 18px; height: 18px; }
-.nav-btn .nav-tip {
+.nav-btn .nav-tip, .nav-footnote .nav-tip {
   position: absolute;
   left: 100%;
   margin-left: 8px;
@@ -2633,11 +2633,123 @@ button { font-family: inherit; }
   .av-count { white-space: normal; line-height: 1.6; }
 }
 
-.worker-panel { border: 1px solid var(--line-2); background: var(--panel); padding: 18px; border-radius: 12px; }
-.worker-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin-top:16px; }
-.worker-item { min-width:0;padding:14px;background:var(--bg);border-radius:8px;display:flex;flex-direction:column;gap:9px; }
-.worker-item p { font-size:11px;line-height:1.7;color:var(--ink-3);margin:0;overflow-wrap:anywhere; }
-.worker-status { float:right;font-size:11px;color:var(--accent); }
-.worker-links { display:flex;gap:9px;flex-wrap:wrap;font-size:11px; }
-.worker-links a {color:var(--accent);}
-.worker-item button {margin-top:auto;}
+/* Five-role run log. One row per role on desktop, stacked records on narrow panels. */
+.worker-panel {
+  container-type: inline-size; min-width: 0; flex: none; border-radius: 12px;
+  border: 1px solid var(--line-2); background: var(--panel); overflow: hidden;
+}
+.worker-head, .worker-switch, .worker-links, .wr-tabs, .wr-meta, .wr-shell > header {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+}
+.worker-head { padding: 14px 20px; }
+.worker-head h3 { font-size: 17px; margin: 0; }
+.worker-source { font-size: 12px; color: var(--ink-3); }
+.worker-switch { gap: 2px; margin-left: auto; padding: 3px; background: var(--bg); border-radius: 8px; }
+.worker-panel button, .wr-dialog button {
+  font: inherit; font-size: 12px; color: var(--ink-2); background: none;
+  border: none; cursor: pointer; padding: 6px 10px; border-radius: 6px;
+}
+.worker-panel button:hover, .wr-dialog button:hover { color: var(--ink); background: var(--accent-soft); }
+.worker-switch button[aria-pressed=true] { color: var(--ink); background: var(--panel-2); box-shadow: var(--shadow-sm); font-weight: 600; }
+.worker-columns, .worker-item {
+  display: grid; gap: 8px; padding: 0 20px; align-items: center;
+  grid-template-columns: minmax(126px,1.12fr) minmax(162px,1.28fr) minmax(86px,.85fr) minmax(120px,1.1fr) minmax(60px,.6fr) minmax(50px,.6fr) minmax(192px,1.32fr) var(--dispatch-col,);
+  border-top: 1px solid var(--line); font-size: 13px; min-height: 49px;
+  overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.worker-grid.with-actions { --dispatch-col: 76px; }
+.worker-columns { min-height: 34px; background: var(--bg); font-size: 11px; color: var(--ink-3); }
+.worker-item:hover { background: var(--panel-2); }
+.worker-item b { font-size: 14px; }
+.worker-item small, .wr-shell small { color: var(--ink-3); font: 11px var(--font-mono); margin-right: 6px; }
+.worker-time, .worker-num { color: var(--ink-2); font: 12px var(--font-mono); }
+.worker-num i { display: none; }
+.worker-status { font-size: 12px; color: var(--ink-3); }
+.worker-status:before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 7px 2px 0; border-radius: 50%; background: currentColor; }
+.worker-item[data-status=done] .worker-status:before { background: var(--green); }
+.worker-item[data-status=done] .worker-status { color: var(--ink-2); }
+.worker-alert, .worker-item:is([data-status=uncertain],[data-status=needs_review],[data-status=error]) .worker-status { color: var(--red); }
+.worker-alert { grid-column: 1/-1; font-size: 12px; padding: 0 0 10px; }
+.worker-links { gap: 12px; }
+.worker-links button, .wr-tabs .wr-download { padding: 7px 0; font-size: 12px; font-weight: 550; color: color-mix(in srgb, var(--accent) 66%, var(--ink)); }
+.worker-links button:hover, .wr-tabs .wr-download:hover { background: transparent; text-decoration: underline; }
+.worker-item .worker-dispatch { border: 1px solid var(--line-2); background: var(--panel); padding: 6px; }
+.worker-item .worker-dispatch:disabled { opacity: .5; cursor: wait; }
+.worker-note { padding: 10px 20px; font-size: 11px; color: var(--ink-3); border-top: 1px solid var(--line); }
+@container (max-width: 1020px) {
+  .worker-head { padding: 12px 14px; gap: 6px 12px; }
+  .worker-columns { display: none; }
+  .worker-item { display: flex; flex-wrap: wrap; padding: 12px 14px; gap: 8px 16px; font-size: 12px; }
+  .worker-item b { order: -2; }
+  .worker-status { order: -1; }
+  .worker-links { margin-left: auto; }
+  .worker-num i { display: inline; font: inherit; }
+  .worker-note { padding: 10px 14px; }
+}
+@container (max-width: 730px) {
+  .worker-time { margin-left: auto; }
+  .worker-status { margin-left: auto; }
+  .worker-item { gap: 6px 12px; }
+  .worker-links { width: 100%; margin-left: 0; gap: 18px; }
+  .with-actions .worker-links { width: auto; flex: 1 0 185px; }
+}
+@container (max-width: 490px) {
+  .worker-switch { margin-left: 0; }
+  .worker-time { width: 100%; margin: 0; }
+  .worker-item { font-size: 11px; }
+  .worker-links { gap: 12px; }
+  .worker-links button { padding-block: 9px; }
+  .worker-num { font-size: 11px; }
+}
+.console-monitor { overflow: auto; min-width: 0; }
+.console-monitor > .worker-panel, .cm-billing { margin: 16px 18px 0; }
+.cm-billing { flex: none; margin-bottom: 16px; }
+.cm-grid { min-height: 365px; }
+.cm-col { min-width: 0; }
+@media (max-width: 1080px) {
+  .cm-grid { flex: none; grid-template-columns: minmax(0, 1fr); overflow: visible; }
+  .cm-col { overflow: visible; }
+  .console-monitor > .worker-panel, .cm-billing { margin-inline: 12px; }
+}
+
+/* The native dialog isolates report navigation from live dispatch controls. */
+.wr-dialog {
+  width: min(880px, calc(100vw - 28px)); border: 1px solid var(--line-2); color: var(--ink);
+  border-radius: 14px; padding: 0; background: var(--panel); box-shadow: 0 20px 80px #0003;
+}
+.wr-dialog::backdrop { background: rgba(26, 24, 22, .44); }
+.wr-shell { --inset: clamp(16px, 3vw, 34px); display: flex; flex-direction: column; max-height: 90dvh; }
+.wr-shell > header { padding: 24px var(--inset) 0; justify-content: space-between; }
+.wr-kicker { color: var(--ink-3); font: 12px var(--font-mono); }
+.wr-shell h2 { font-size: 25px; margin: 6px 0 0; }
+.wr-shell small { font-size: 14px; font-weight: 500; }
+.wr-shell .wr-close { font-size: 22px; line-height: 1; background: var(--bg); }
+.wr-meta { font-size: 12px; color: var(--ink-2); padding: 12px var(--inset) 18px; gap: 7px 18px; }
+.wr-tabs { padding: 0 var(--inset); gap: 18px; border-block: 1px solid var(--line); }
+.wr-tabs button { padding: 13px 0; font-size: 13px; border-radius: 0; }
+.wr-tabs button[aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); color: var(--ink); font-weight: 650; }
+.wr-tabs .wr-download { margin-left: auto; text-decoration: none; }
+.wr-body { padding: 24px var(--inset) 30px; overflow: auto; background: var(--panel-2); min-height: 150px; }
+.wr-document { color: var(--ink-2); font-size: 14px; line-height: 1.85; overflow-wrap: anywhere; }
+.wr-document h3 { color: var(--ink); font-size: 16px; line-height: 1.5; margin: 22px 0 8px; }
+.wr-document .wr-title { margin: 0 0 10px; font-size: 19px; }
+.wr-document p { margin: 8px 0; }
+.wr-document ul { padding-left: 20px; }
+.wr-document li { padding-block: 6px; }
+.wr-document li::marker { color: var(--accent); }
+.wr-document strong { color: var(--ink); }
+.wr-document code { font: 12px var(--font-mono); background: var(--bg); padding: 2px 4px; }
+.wr-table { margin: 16px 0; overflow-x: auto; border-radius: 8px; border: 1px solid var(--line); }
+.wr-table table { border-collapse: collapse; width: 100%; text-align: left; font-size: 13px; }
+.wr-table th, .wr-table td { padding: 8px 16px; }
+.wr-table td { border-top: 1px solid var(--line); }
+.wr-table th { background: var(--bg); color: var(--ink); }
+.wr-table td:first-child { min-width: 6em; }
+.wr-json { background: var(--bg); padding: 14px 16px; border-radius: 8px; font: 12px/1.7 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .wr-shell > header { padding-top: 14px; }
+  .wr-tabs { gap: 12px; }
+  .wr-tabs button, .wr-tabs .wr-download { font-size: 12px; }
+  .wr-body { padding-block: 16px; }
+  .wr-table th, .wr-table td { padding: 6px 8px; }
+}

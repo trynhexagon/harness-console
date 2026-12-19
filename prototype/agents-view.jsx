@@ -326,9 +326,9 @@ function DeleteConfirmModal({ target, input, onInput, onCancel, onConfirm }) {
 }
 
 // ─── Main view ─────────────────────────────────────────────────────────────
-function AgentsView({ billing, agents = [], agentsMeta = {}, agentsLoaded = false, agentsError = null, refreshAgents, me }) {
+function AgentsView({ authVersion, billing, agents = [], agentsMeta = {}, agentsLoaded = false, agentsError = null, refreshAgents, me }) {
   const [query, setQuery] = useStateAV('');
-  const [category, setCategory] = useStateAV('all');
+  const [category, setCategory] = useStateAV(() => new URLSearchParams(location.search).get('team') === 'five' ? 'dsh' : 'all');
   const isDsh = a => a.runtime === 'deepseek-harness' || a.runtime === 'deepseek';
   const visibleAgents = agents.filter(a =>
     (category === 'all' || (category === 'dsh' ? isDsh(a) : category === 'builtin' ? a.builtin : !a.builtin && !isDsh(a))) &&
@@ -721,7 +721,7 @@ function AgentsView({ billing, agents = [], agentsMeta = {}, agentsLoaded = fals
       </div>
 
       <DshBillingStrip frame={billing} compact/>
-      <WorkerExecutionPanel me={me} />
+      <WorkerExecutionPanel key={authVersion} me={me} />
       {agentsError && (
         <div className="av-fetch-warn">加载 Agent 列表失败：{agentsError}（后端可能未就绪，可稍后刷新页面重试）</div>
       )}
@@ -808,7 +808,7 @@ function AgentsView({ billing, agents = [], agentsMeta = {}, agentsLoaded = fals
           创建管线 : 规划 → 生成 Agent.md + Memory.md → 检查(确定性闸) → 评估 → 注册 · ⌘/Ctrl+Enter 快速创建
         </div>
       </section>
-          <div className="av-runtime-note"><strong>DeepSeek Harness 数字员工</strong><p>五岗由外部运行时执行，此处展示已登记能力与同步调用统计。创建按钮生成 Agent 定义，不代表已部署到外部运行时。</p></div>
+          <div className="av-runtime-note"><strong>DeepSeek Harness 数字员工</strong><p>五岗通过本机核算引擎处理隔离输入。创建 Agent 只登记能力文件，实际派工需单独接入运行环境。</p></div>
         </aside>
       </div>
 
