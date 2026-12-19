@@ -1,4 +1,4 @@
-/* Hermes Console — global styles */
+/* Harness Console — global styles */
 
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+SC:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap');
 
@@ -920,7 +920,8 @@ button { font-family: inherit; }
   letter-spacing: -0.02em;
 }
 .hdr-title {
-  font-weight: 600;
+  white-space: nowrap;
+  font-weight: 650;
   letter-spacing: 0.02em;
   font-size: 12.5px;
 }
@@ -2625,9 +2626,20 @@ button { font-family: inherit; }
 @media (max-width: 600px) { .agents-view { padding: 20px 14px 40px; } .av-head h2 { font-size: 23px; } .av-role-badges { width: 100%; } .av-catalog-tools input { width: 100%; } .av-card { padding: 16px; } }
 .app { grid-template-columns: minmax(0, 1fr); }
 .hdr, .app-body { min-width: 0; }
+@media (max-width: 880px) {
+  .hdr { gap: 10px; }
+  .hdr .pagenav { margin-left: 0; }
+  .hdr .hdr-run { display: none; }
+  .hdr .tn-chip-name { max-width: 90px; }
+}
+@media (max-width: 410px) {
+  .hdr-title .v { display: none; }
+  .hdr .tn-chip-name { max-width: 62px; }
+}
 @media (max-width: 700px) {
   .hdr { gap: 8px; padding: 0 10px; }
   .hdr-brand { padding-right: 8px; }
+  .tn-dropdown { left: auto; right: 0; max-width: calc(100vw - 24px); }
   .hdr-crumbs .sep, .hdr-crumbs .cur, .hdr-run, .pagenav { display: none; }
   .av-role-badge { white-space: normal; line-height: 1.6; overflow-wrap: anywhere; }
   .av-count { white-space: normal; line-height: 1.6; }

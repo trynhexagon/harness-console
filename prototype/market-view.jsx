@@ -1,4 +1,4 @@
-// Hermes Console — Market view (T3, Wave 2 iteration)
+// Harness Console — Market view (T3, Wave 2 iteration)
 // Three sections: AGENT 市场 (versions + publish) · 更新动态 (feed) · 货架 & 订单.
 // API contract:
 //   GET  /api/market            -> { agents: [AgentCard + {published_version, versions[]}], feed: [...] }

@@ -148,7 +148,7 @@ CANNED_SPEC: dict[str, Any] = {
         {
             "kind": "title",
             "heading": "一句话，生成结构化需求",
-            "lines": ["Hermes Console · 从想法到需求文档"],
+            "lines": ["Harness Console · 从想法到需求文档"],
             "duration_s": 5,
             "accent_note": "深底青调，标题淡入上滑",
         },
@@ -167,14 +167,14 @@ CANNED_SPEC: dict[str, Any] = {
         {
             "kind": "stats",
             "heading": "效率对比",
-            "lines": ["人工整理｜100%", "Hermes 生成｜7%", "首 token 时延｜不变差"],
+            "lines": ["人工整理｜100%", "Harness 生成｜7%", "首 token 时延｜不变差"],
             "duration_s": 8,
             "accent_note": "横条生长，复用 ProgressBar 语义",
         },
         {
             "kind": "cta",
             "heading": "30 分钟的活，2 分钟搞定",
-            "lines": ["立即试用 Hermes Console"],
+            "lines": ["立即试用 Harness Console"],
             "duration_s": 5,
             "accent_note": "脉冲强调",
         },

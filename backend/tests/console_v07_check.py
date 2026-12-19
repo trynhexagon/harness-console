@@ -55,6 +55,19 @@ class ModelCompatibility(unittest.TestCase):
 
 
 class ConsoleIntegration(unittest.TestCase):
+    def test_console_brand_and_runtime_compatibility(self):
+        with TestClient(app) as c:
+            health = c.get('/api/health').json()
+            schema = c.get('/openapi.json').json()['info']
+            self.assertEqual(health['product'], 'Harness Console')
+            self.assertEqual(schema['title'], health['product'])
+            self.assertEqual(schema['version'], health['version'])
+            self.assertIn('Harness Console', c.get('/').text)
+            self.assertIn('Harness Console', c.get('/console/').text)
+            self.assertTrue(any(a['runtime'] == 'hermes' for a in c.get('/api/agents').json()['agents']))
+            from backend.print_export import render_print_html
+            self.assertIn('<title>Test · Harness Console</title>', render_print_html('Test', '<p>ok</p>'))
+
     def test_worker_examples_are_read_only_and_scoped(self):
         env = {'HERMES_DEMO_FIVE': '1', 'HERMES_FAKE_LLM': '1',
                'WORKER_BRIDGE_URL': '', 'WORKER_BRIDGE_TOKEN': ''}

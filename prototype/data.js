@@ -1,4 +1,4 @@
-// Mock data for Hermes Console
+// Mock data for Harness Console
 
 window.HERMES_AGENTS = [
   {

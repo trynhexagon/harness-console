@@ -1,4 +1,4 @@
-// Hermes Console — main app
+// Harness Console — main app
 // Three-pane enterprise console: Agent rail | Workflow + Chat | Memory & Skills inspector
 
 const { useState, useEffect, useRef, useMemo, useCallback } = React;
@@ -274,7 +274,7 @@ function Header({ project, view, onBackToProjects, theme, onToggleTheme, me, onA
     <header className="hdr">
       <div className="hdr-brand">
         <div className="hdr-logo">H</div>
-        <div className="hdr-title">HERMES<span className="v">v0.7.2</span></div>
+        <div className="hdr-title">Harness Console<span className="v">v0.7.3</span></div>
       </div>
       <nav className="pagenav">
         <a className="pn" href="/">Live Pipeline</a>

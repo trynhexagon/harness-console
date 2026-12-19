@@ -1,12 +1,12 @@
-# Hermes Console
+# Harness Console
 
 **凤凰科技 · 多 Agent 工作台**　管理 Agent 团队、Skill 和项目，查看每次运行使用的模型、生成的报告和执行回执。支持 DeepSeek、Kimi 和兼容 Chat Completions 的模型网关。
 
-[浏览系统截图](https://trynhexagon.github.io/hermes-console/) · [快速体验](#快速体验) · [部署与模型配置](#部署与模型配置) · [更新记录](CHANGELOG.md) · [English](#english)
+[浏览系统截图](https://trynhexagon.github.io/harness-console/) · [快速体验](#快速体验) · [部署与模型配置](#部署与模型配置) · [更新记录](CHANGELOG.md) · [English](#english)
 
 ![五岗数字员工与运行记录](screenshots/agents.png)
 
-## v0.7.2 五岗记录与报告
+## 五岗记录与报告
 
 打开 **Agent 团队 → 五岗运行记录**，在「各岗最新」按岗位查看结果，或切换到「最近记录」按时间查看最近 30 条。两种视图都从这 30 条记录中取数。点击一行中的报告名称即可在页内预览，查看已归档的结果不会再次派工。
 
@@ -31,14 +31,14 @@
 安装 Docker 后，在仓库根目录运行以下命令。演示使用临时容器，无需密钥，也无需挂载数据目录。退出后容器内的数据随之清除。
 
 ```bash
-git clone https://github.com/trynhexagon/hermes-console.git
-cd hermes-console
-docker build -t hermes-console:demo .
+git clone https://github.com/trynhexagon/harness-console.git
+cd harness-console
+docker build -t harness-console:demo .
 docker run --rm -p 127.0.0.1:18082:8000 \
   -e HERMES_FAKE_LLM=1 -e HERMES_DEMO_FIVE=1 \
   -e LLM_PROVIDER=demo -e LLM_MODEL=demo-chat \
   -e LLM_BASE_URL=https://example.invalid/v1 -e TZ=Asia/Shanghai \
-  hermes-console:demo
+  harness-console:demo
 ```
 
 打开 [五岗 Agent](http://127.0.0.1:18082/console/?view=agents&team=five) 或 [套表调平示例报告](http://127.0.0.1:18082/console/?view=agents&team=five&run=4&report=kernel&demo=1)。按 Esc 可关闭报告。
@@ -60,6 +60,12 @@ docker run --rm -p 127.0.0.1:18082:8000 \
 ![五岗运行监控、实测与预置计数、流水线和产物](screenshots/console.png)
 
 ## 部署与模型配置
+
+从 v0.7.3 起，产品名统一为 **Harness Console**。Hermes、OpenCode 和 DeepSeek Harness 是运行时名称。升级现有实例时，请继续使用原有数据目录和私有配置。Compose 服务名 `hermes`、`HERMES_*` 环境变量和 `hermes.db` 数据库文件名保持兼容。已有克隆可通过以下命令更新远程地址。
+
+```bash
+git remote set-url origin https://github.com/trynhexagon/harness-console.git
+```
 
 在仓库根目录创建私有配置。默认服务只绑定本机，数据持久化到 `./data`。首次部署请使用新的数据目录。
 
@@ -134,11 +140,11 @@ docker compose up -d --force-recreate
 使用独立的临时容器运行测试。下列命令使用模拟 HTTP 服务与隔离数据库，无需调用付费模型。
 
 ```bash
-docker build -t hermes-console:test .
-docker run --rm --network none hermes-console:test python -m unittest backend.tests.console_v07_check -v
-docker run --rm --network none hermes-console:test python -m unittest backend.tests.worker_integration_check -v
-docker run --rm --network none hermes-console:test python backend/tests/tenant_isolation_check.py
-docker run --rm --network none hermes-console:test python backend/tests/skill_stats_check.py
+docker build -t harness-console:test .
+docker run --rm --network none harness-console:test python -m unittest backend.tests.console_v07_check -v
+docker run --rm --network none harness-console:test python -m unittest backend.tests.worker_integration_check -v
+docker run --rm --network none harness-console:test python backend/tests/tenant_isolation_check.py
+docker run --rm --network none harness-console:test python backend/tests/skill_stats_check.py
 ```
 
 ## 项目结构
@@ -153,8 +159,8 @@ index.html     GitHub Pages 静态展示页
 
 ## English
 
-Hermes Console is a multi-agent workbench from Phoenix Technology. Manage agents, skills and projects, inspect recent runs, and open model reports, calculation reports and execution receipts in one place. The backend uses FastAPI, SQLite and configurable Chat Completions gateways, including DeepSeek and Kimi.
+Harness Console is a multi-agent workbench from Phoenix Technology. Manage agents, skills and projects, inspect recent runs, and open model reports, calculation reports and execution receipts in one place. The backend uses FastAPI, SQLite and configurable Chat Completions gateways, including DeepSeek and Kimi.
 
-[Browse the screenshots](https://trynhexagon.github.io/hermes-console/) or [run the local demo](#快速体验). All public examples use synthetic data. Live dispatch requires model credentials, registered roles and a separate local calculation engine. The demo never dispatches a worker or counts sample runs as live usage.
+[Browse the screenshots](https://trynhexagon.github.io/harness-console/) or [run the local demo](#快速体验). All public examples use synthetic data. Live dispatch requires model credentials, registered roles and a separate local calculation engine. The demo never dispatches a worker or counts sample runs as live usage.
 
 Licensed under [Apache 2.0](LICENSE).

@@ -1,8 +1,7 @@
-"""Hermes Console — live backend.
+"""Harness Console — live backend.
 
-Serves the static console UI *and* a real product pipeline backed by DeepSeek
-v4 pro. `POST /api/pipeline/run` streams 需求分析 → PRD → 原型 over SSE, each
-stage a real model call whose output feeds the next.
+Serves the console and a pipeline backed by a configurable Chat Completions
+gateway. `POST /api/pipeline/run` streams 需求分析 → PRD → 原型 → 宣传方案 over SSE.
 
 M1 adds a SQLite persistence layer (`db.py`) — Live Pipeline runs get their
 assembled document落盘 + registered as an Artifact (§D) — and the FR-C1/C2
@@ -34,7 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 STATIC_DIR = os.path.join(HERE, "static")
 
-app = FastAPI(title="Hermes Console — Live Pipeline")
+app = FastAPI(title="Harness Console", version="0.7.3")
 
 Ctx = auth.Ctx
 
@@ -87,7 +86,8 @@ async def health(ctx: Ctx = Depends(auth.get_ctx)):
     return {
         "ok": True,
         "provider": PROVIDER,
-        "version": "0.7.2",
+        "product": app.title,
+        "version": app.version,
         "protocol": "chat-completions",
         "auth_required": os.getenv("HERMES_REQUIRE_AUTH", "0") == "1",
         "model": MODEL,

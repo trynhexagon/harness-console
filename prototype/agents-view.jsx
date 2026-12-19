@@ -1,4 +1,4 @@
-// Hermes Console — Agents view (创建 / 删除 Agent，M1 迭代)
+// Harness Console — Agents view (创建 / 删除 Agent，M1 迭代)
 // Implements "Hermes Agent 管理原型.dc.html" (2026-07-12 Claude Design handoff).
 // API contract: GET/POST/DELETE /api/agents* — see task handoff for exact SSE event shapes.
 
