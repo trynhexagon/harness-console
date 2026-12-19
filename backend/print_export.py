@@ -60,7 +60,7 @@ def render_print_html(title: str, body_html: str) -> str:
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>{safe_title} · Hermes Console</title>
+<title>{safe_title} · Harness Console</title>
 <style>{_PRINT_CSS}</style>
 </head>
 <body>

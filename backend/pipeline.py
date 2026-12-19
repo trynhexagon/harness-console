@@ -1,4 +1,4 @@
-"""The Hermes product pipeline — the four stages the console UI shows
+"""The Harness Console product pipeline — the four stages the console UI shows
 (需求分析 → PRD → 原型 → 宣传方案), but each stage is a real DeepSeek call whose
 output feeds the next. This is the vertical slice that makes the console
 "real".
@@ -138,7 +138,7 @@ FAKE_STAGE_ANSWERS: dict[str, str] = {
         "| 痛点 | 3-8s | 散落的聊天记录与文档飞入 | 需求散落、反复对齐、越理越乱 | 30 分钟 → 反复返工 |\n"
         "| 方案 | 8-16s | 终端输入想法，四段卡片依次展开 | 输入想法，需求分析、PRD、原型、宣传方案自动生成 | 需求分析 · PRD · 原型 · 宣传 |\n"
         "| 证据 | 16-22s | 代码块高亮验收标准 | 每条功能都带可验收标准 | 可执行 · 可追溯 |\n"
-        "| 收尾 | 22-27s | 进度条填满 + Logo | 30 分钟的活，2 分钟搞定 | Hermes Console |\n\n"
+        "| 收尾 | 22-27s | 进度条填满 + Logo | 30 分钟的活，2 分钟搞定 | Harness Console |\n\n"
         "### 视频参数\n"
         "风格：tech（贴合面向研发/产品团队的技术调性，深色背景 + 等宽字体更可信）。\n"
         "分辨率：1080p（官网首页与视频号/B 站横屏投放的通用规格）。\n\n"
@@ -150,7 +150,7 @@ FAKE_STAGE_ANSWERS: dict[str, str] = {
         "export const PromoVideo = () => (\n"
         "  <AbsoluteFill style={{ backgroundColor: \"#0b1020\" }}>\n"
         "    <Sequence from={0} durationInFrames={90}>\n"
-        "      <TitleSlide title=\"一句话，生成结构化需求\" subtitle=\"Hermes Console\" />\n"
+        "      <TitleSlide title=\"一句话，生成结构化需求\" subtitle=\"Harness Console\" />\n"
         "    </Sequence>\n"
         "    <Sequence from={90} durationInFrames={150}>\n"
         "      <TypeWriter text=\"输入产品想法 → 需求分析 → PRD → 原型 → 宣传方案\" />\n"

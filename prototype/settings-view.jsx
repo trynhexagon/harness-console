@@ -1,4 +1,4 @@
-// Settings — 体现 Hermes 作为企业 Agent 底座的关键配置面
+// Settings — Harness Console 企业 Agent 配置
 
 const { useState: useSV, useEffect: useEffectSV } = React;
 
@@ -94,7 +94,7 @@ function MemorySection() {
   return (
     <>
       <h3 className="set-h3">多层记忆策略</h3>
-      <p className="set-h3-sub">为每一级记忆配置容量、TTL 与淘汰策略。Hermes 推理时按需召回，越上层越快、越下层越完整。</p>
+      <p className="set-h3-sub">为每一级记忆配置容量、TTL 与淘汰策略。推理时按需召回，越上层越快、越下层越完整。</p>
       <table className="set-table">
         <thead><tr><th>层级</th><th>容量</th><th>TTL</th><th>淘汰策略</th><th>加密</th><th>启用</th></tr></thead>
         <tbody>
@@ -300,7 +300,7 @@ function DeploySection() {
         </div>
       </Field>
       <Field label="API Endpoint">
-        <code className="set-code">https://hermes.fenghuang-tech.io/v1</code>
+        <code className="set-code">{window.location.origin}/api</code>
       </Field>
       <Field label="开放 API" hint="允许外部系统通过 API 触发 Pipeline">
         <Toggle on={true} onChange={() => {}} />

@@ -1,4 +1,4 @@
-// Hermes Console — Projects view + NavRail
+// Harness Console — Projects view + NavRail
 
 const { useState: usePV, useMemo: useMV, useEffect: useEV } = React;
 
@@ -46,9 +46,9 @@ function NavRail({ view, setView, agentsCount }) {
       ))}
       <div className="navrail-spacer" />
       <div className="nav-divider" />
-      <div className="nav-footnote" title="Hermes Console · Agent 中台">
+      <div className="nav-footnote" title="Harness Console · Agent 中台">
         {Icon.info}
-        <span className="nav-tip">Hermes Console<br />Agent 中台</span>
+        <span className="nav-tip">Harness Console<br />Agent 中台</span>
       </div>
     </nav>
   );
@@ -286,7 +286,7 @@ function ProjectsView({ projects = [], projectsLoaded = false, projectsError = n
       <div className="proj-head">
         <div className="proj-head-l">
           <h1>项目</h1>
-          <p>所有由 Hermes Pipeline 驱动的工作流。新建项目将依次经过 需求分析 → PRD → 原型 → 宣传方案 四阶段。</p>
+          <p>所有由 Harness Console 的 Live Pipeline 驱动的工作流。新建项目将依次经过 需求分析 → PRD → 原型 → 宣传方案 四阶段。</p>
         </div>
         <div className="proj-head-r">
           <button className="hdr-btn">导入需求</button>

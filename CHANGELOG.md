@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3
+
+- Rename the workbench to Harness Console across the application, API, printed documents and sample materials.
+- Update the repository links, Pages gallery and nine screenshots.
+- Preserve runtime identifiers, environment variables, database paths, browser preferences and existing reports.
+
 ## 0.7.2
 
 - View each role’s most recent run or browse the latest 30 records in Agents and Console.

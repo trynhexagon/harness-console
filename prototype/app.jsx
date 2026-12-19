@@ -1,4 +1,4 @@
-// Hermes Console — App orchestrator
+// Harness Console — App orchestrator
 
 const { useState: useStateApp, useEffect: useEffectApp, useRef: useRefApp, useMemo: useMemoApp, useCallback: useCallbackApp } = React;
 

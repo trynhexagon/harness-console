@@ -12,7 +12,7 @@
     } catch (e) {}
   })();
 </script>
-<title>Hermes Console — Live Pipeline</title>
+<title>Harness Console — Live Pipeline</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111'/%3E%3Ctext x='16' y='23' font-size='19' font-family='monospace' font-weight='bold' fill='%23fff' text-anchor='middle'%3EH%3C/text%3E%3C/svg%3E" />
 <style>
   :root {
@@ -32,7 +32,7 @@
   header { display:flex; align-items:center; gap:12px; padding:16px 28px; border-bottom:1px solid var(--line); }
   .logo { width:26px; height:26px; border-radius:6px; background:var(--invert-bg); color:var(--invert-ink); font-weight:700;
           font-family:monospace; display:grid; place-items:center; }
-  .brand { font-weight:700; letter-spacing:.5px; } .brand small { color:var(--sub); font-weight:400; }
+  .brand { white-space:nowrap; font-weight:700; letter-spacing:.5px; } .brand small { color:var(--sub); font-weight:400; }
   .badge { margin-left:auto; font-size:12px; color:var(--sub); border:1px solid var(--line);
            border-radius:20px; padding:4px 12px; background:var(--panel); }
   .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:#bbb; margin-right:6px; }
@@ -231,12 +231,33 @@
               padding:11px 20px; border-radius:10px; font-size:13px; box-shadow:0 8px 28px rgba(0,0,0,.28); opacity:0; pointer-events:none;
               transition:opacity .18s, transform .18s; z-index:60; max-width:80vw; text-align:center; }
   .hz-toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+  @media (max-width: 960px) {
+    header { flex-wrap: wrap; padding: 12px 16px; gap: 10px; }
+    .brand small { display: none; }
+    .pagenav { margin-left: 0; }
+    .badge, .auth-state { overflow-wrap: anywhere; max-width: 100%; }
+  }
+  @media (max-width: 660px) {
+    .theme-toggle { margin-left: auto; }
+    .auth-state { margin-left: auto; }
+    .pagenav, .badge { order: 1; }
+    .pagenav .pn { padding: 5px 7px; font-size: 12px; }
+    .pagenav .pn.active { display:none; }
+    main { padding: 22px 16px 48px; }
+    .hz-top-grid { grid-template-columns: minmax(0,1fr); }
+    .row { flex-direction: column; }
+    .row button { padding-block: 12px; }
+    textarea { min-width: 0; width: 100%; }
+    .hz-agent-foot { flex-wrap: wrap; }
+    .hz-agent-hint { overflow-wrap: anywhere; }
+    .run-row { flex-wrap: wrap; }
+  }
 </style>
 </head>
 <body>
 <header>
   <div class="logo">H</div>
-  <div class="brand">HERMES <small>· Live Pipeline</small></div>
+  <div class="brand">Harness Console <small>· Live Pipeline</small></div>
   <nav class="pagenav">
     <a class="pn active" href="/">Live Pipeline</a>
     <a class="pn" href="/console/">控制台</a>
@@ -284,7 +305,7 @@
     <div id="runsList" class="runs-list"><div class="runs-empty">加载中…</div></div>
   </details>
 </main>
-<footer>凤凰科技 · Hermes Console v0.7.2 · Live Pipeline</footer>
+<footer>凤凰科技 · Harness Console v0.7.3 · Live Pipeline</footer>
 
 <div id="runModalOverlay" class="run-modal-overlay" style="display:none">
   <div class="run-modal">
@@ -340,9 +361,9 @@
 </div>
 
 <!-- 缓存根治：?v= 与 /console/ header 版本徽章同源（components.jsx 的
-     v0.7.2）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
+     v0.7.3）——每次发版随版本徽章一起 bump。StaticFiles 虽带 ETag，
      但浏览器 memory cache 不回源，query 参数是零依赖的可靠失效手段。 -->
-<script src="vendor/mermaid.min.js?v=0.7.2"></script>
+<script src="vendor/mermaid.min.js?v=0.7.3"></script>
 <script>
 // 四段主管线（Doc E, FR-E1）：促销/宣传段作为第 4 段追加——buildCards() 与
 // handle() 都按 stage key 通用驱动（无硬编码 3），新增一段仅需在此数组补一项。
